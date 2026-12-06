@@ -271,18 +271,21 @@ class TaggedResponseBot(discord.Client):
         return f"本地模型初始化失敗：{self._local_ai_init_error or '未知原因'}"
 
     def build_mode_hint(self, current):
-        """回覆結尾的模型切換提示：列出「另外兩種」模型的使用方式。current 為 'local' / 'cloud' / 'smart'"""
+        """回覆結尾的模型切換提示：列出另外兩種模型的使用方式，但「預設模式」不需要關鍵字就會使用，不列出。
+        current 為 'local' / 'cloud' / 'smart'。回傳值開頭含換行；沒有任何要提示的內容時回傳空字串"""
+        local_ok = bool(self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL')
+                        and self.secrets.get('LOCAL_AI_ENABLED', True))
+        default_mode = 'local' if (local_ok and self.secrets.get('LOCAL_CHAT_PREFERRED')) else 'cloud'
         def how(keyword, alias):
             return f"「`{keyword}`」" + (f"或「`{alias}`」" if alias else "")
         parts = []
-        if current != 'local' and self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL') \
-                and self.secrets.get('LOCAL_AI_ENABLED', True):
+        if current != 'local' and default_mode != 'local' and local_ok:
             parts.append(f"使用{how(self.settings.get('LOCAL_MODE_KEYWORD', '/本地模型'), self.secrets.get('LOCAL_AI_KEYWORD', ''))}以嘗試使用本地模型")
-        if current != 'cloud':
+        if current != 'cloud' and default_mode != 'cloud':
             parts.append(f"使用{how(self.settings.get('CLOUD_MODE_KEYWORD', '/雲端模型'), self.secrets.get('CLOUD_AI_KEYWORD', ''))}以嘗試使用一般雲端模型")
         if current != 'smart':
             parts.append(f"使用{how(self.settings.get('SMARTER_MODE_KEYWORD', '/聰明模型'), self.secrets.get('SMART_AI_KEYWORD', ''))}以嘗試使用雲端聰明模型")
-        return "> -# 💡 " + "。".join(parts) + "。"
+        return ("\n> -# 💡 " + "。".join(parts) + "。") if parts else ""
 
     def cloud_mode_of(self, is_smarter, model_name):
         """雲端回覆實際屬於哪一種：聰明模式且用到聰明清單內的模型才算 smart，否則算一般雲端"""
@@ -717,7 +720,7 @@ class TaggedResponseBot(discord.Client):
                                 reply_content = "🤖 模型看完了圖片，但沒有回傳任何文字描述。"
                                 used_model = model_name
 
-                            footer_model_text = f"> -# 🤖 圖片辨識由本地模型「{model_name}」驅動。\n{self.build_mode_hint('local')}"
+                            footer_model_text = f"> -# 🤖 圖片辨識由本地模型「{model_name}」驅動。{self.build_mode_hint('local')}"
 
                             footer = (
                                 f"\n"
@@ -770,9 +773,9 @@ class TaggedResponseBot(discord.Client):
                             if response is not None and response.text:
                                 _hint = self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, model_name))
                                 if "gemini" in model_name.lower():
-                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemini AI 多模態大型語言模型「{model_name}」驅動。\n{_hint}"
+                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemini AI 多模態大型語言模型「{model_name}」驅動。{_hint}"
                                 else:
-                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemma 多模態大型語言模型「{model_name}」驅動。\n{_hint}"
+                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemma 多模態大型語言模型「{model_name}」驅動。{_hint}"
 
                                 footer = (
                                     f"\n"
@@ -1272,11 +1275,11 @@ class TaggedResponseBot(discord.Client):
                             extra_info = f" + 被回覆訊息前後 {ref_limit} 則"
 
                         if is_local_model_mode:
-                            footer_model_text = f"> -# 🤖 以上訊息由本地模型「{used_model}」驅動。\n{self.build_mode_hint('local')}"
+                            footer_model_text = f"> -# 🤖 以上訊息由本地模型「{used_model}」驅動。{self.build_mode_hint('local')}"
                         elif "gemini" in used_model.lower():
-                            footer_model_text = f"> -# 🤖 以上訊息由業界領先的 Google Gemini AI 大型語言模型「{used_model}」驅動。\n{self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, used_model))}"
+                            footer_model_text = f"> -# 🤖 以上訊息由業界領先的 Google Gemini AI 大型語言模型「{used_model}」驅動。{self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, used_model))}"
                         else:
-                            footer_model_text = f"> -# 🤖 以上訊息由 Google Gemma 開放權重模型「{used_model}」驅動。\n{self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, used_model))}"
+                            footer_model_text = f"> -# 🤖 以上訊息由 Google Gemma 開放權重模型「{used_model}」驅動。{self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, used_model))}"
 
                         # 檢查是否發生了聰明模型回退
                         fallback_warning = ""
