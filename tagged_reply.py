@@ -193,6 +193,8 @@ def get_secrets():
     # 本地模型／一般雲端模型的簡易關鍵字（例如 /local、/cloud），分別與 /本地模型、/雲端模型 並存
     secrets['LOCAL_AI_KEYWORD'] = os.getenv('LOCAL_AI_KEYWORD', '').strip()
     secrets['CLOUD_AI_KEYWORD'] = os.getenv('CLOUD_AI_KEYWORD', '').strip()
+    # 本地模型是否具備搜尋功能（true 時提示詞不再寫「不能搜尋最新資訊」；雲端模型一律不能搜尋）
+    secrets['LOCAL_AI_SEARCH'] = os.getenv('LOCAL_AI_SEARCH', 'false').lower() in ('true', '1', 'yes')
     secrets['SMART_AI_KEYWORD'] = os.getenv('SMART_AI_KEYWORD', '').strip()   # 雲端聰明模型簡易關鍵字，例如 /smart
     if secrets['LOCAL_CHAT_PREFERRED'] and local_enabled:
         print("ℹ️ 已啟用優先使用本地模型聊天 (LOCAL_CHAT_PREFERRED=true)")
@@ -1112,6 +1114,13 @@ class TaggedResponseBot(discord.Client):
                             think_or_not=iter_think
                         )
 
+                        # 本地模型有搜尋功能時，移除「不能搜尋最新資訊」的限制
+                        if self.secrets.get('LOCAL_AI_SEARCH'):
+                            prompt_text = prompt_text.replace(
+                                "時效性資訊（股票、新產品、即時新聞）不回答",
+                                "時效性資訊（股票、新產品、即時新聞）可以使用搜尋功能查詢後再回答"
+                            )
+
                         # 根據圖片支援狀態調整模型能力描述
                         if self.local_image_support:
                             # 圖片支援開啟：告知模型可以看到圖片
@@ -1282,7 +1291,7 @@ class TaggedResponseBot(discord.Client):
                             f"{fallback_warning}"
                             f"{footer_model_text}\n"
                             f"> -# 🤓 AI 內容僅供參考，不代表本社群立場，敬請核實。\n"
-                            f"> -# 📖 回應內容不會參考附件內容、其他頻道、網路資料、訊息表情。"
+                            f"> -# 📖 回應內容不會參考附件內容、其他頻道、{'' if (is_local_model_mode and self.secrets.get('LOCAL_AI_SEARCH')) else '網路資料、'}訊息表情。"
                         )
                         # 根據圖片支援狀態顯示不同 footer
                         if is_local_model_mode:
