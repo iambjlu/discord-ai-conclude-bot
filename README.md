@@ -101,6 +101,8 @@ LOCAL_CHAT_PREFERRED=false
 LOCAL_AI_KEYWORD=/local
 # 一般雲端模型的簡易關鍵字 (可選，與 /雲端模型 並存)
 CLOUD_AI_KEYWORD=/cloud
+# 雲端聰明模型的簡易關鍵字 (可選，與 /聰明模型 並存)
+SMART_AI_KEYWORD=/smart
 
 # 覆蓋雲端模型清單 (可選，用逗號分隔、由左到右依序嘗試；未設定則使用程式內的預設值)
 
@@ -232,6 +234,7 @@ TAGGED_SMART_MODEL_LIST="gemini-2.5-flash","gemini-3.5-flash-lite"
 | `LOCAL_SUMMARY_PREFERRED` | 優先使用本地模型進行總結（`true`/`false`，預設 `false`，用於 `server.py` 的時段摘要與每日總結）；本地模型失敗或未啟用時退回 Gemini |
 | `LOCAL_AI_KEYWORD` | 本地模型的簡易關鍵字，例如 `/local`；與 `/本地模型` 並存，兩者皆可觸發本地模型（預設不設定） |
 | `CLOUD_AI_KEYWORD` | 一般雲端模型的簡易關鍵字，例如 `/cloud`；與 `/雲端模型` 並存（預設不設定）。僅在優先使用本地模型聊天時有意義 |
+| `SMART_AI_KEYWORD` | 雲端聰明模型的簡易關鍵字，例如 `/smart`；與 `/聰明模型` 並存（預設不設定） |
 | `LOCAL_AI_ENABLED` | 總開關（預設 `true`）；設為 `false` 時，上面的設定會被忽略，等同沒有本地模型 |
 
 `LOCAL_AI_SERVER` 與 `LOCAL_AI_MODEL` 兩者都有填、且 `LOCAL_AI_ENABLED` 不是 `false`，本地模型才會啟用。連線物件在第一次使用時才建立。
@@ -245,7 +248,7 @@ TAGGED_SMART_MODEL_LIST="gemini-2.5-flash","gemini-3.5-flash-lite"
 
 *   沒有加關鍵字時，一律使用雲端的 Gemini／Gemma。
 *   關鍵字的優先順序：`/本地模型` ＞ `/聰明模型` ＞ 一般模式。
-*   回覆結尾會註明「由本地模型「模型名稱」驅動」。
+*   回覆結尾會註明「由本地模型「模型名稱」驅動」，並列出另外兩種模型（本地／一般雲端／雲端聰明）的使用關鍵字與簡易關鍵字；本地模型未啟用時不列出本地模型。
 *   本地模型**不會自動退回雲端模型**；失敗時會直接回報錯誤（見下方）。
 *   讀取的對話範圍、長度與回答長度可在 `tagged_reply.py` 的 `get_settings()` 調整：
 

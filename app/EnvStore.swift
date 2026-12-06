@@ -54,5 +54,6 @@ enum EnvStore {
     LOCAL_SUMMARY_PREFERRED=false
     LOCAL_AI_KEYWORD=
     CLOUD_AI_KEYWORD=
+    SMART_AI_KEYWORD=
     """
 }

@@ -193,6 +193,7 @@ def get_secrets():
     # 本地模型／一般雲端模型的簡易關鍵字（例如 /local、/cloud），分別與 /本地模型、/雲端模型 並存
     secrets['LOCAL_AI_KEYWORD'] = os.getenv('LOCAL_AI_KEYWORD', '').strip()
     secrets['CLOUD_AI_KEYWORD'] = os.getenv('CLOUD_AI_KEYWORD', '').strip()
+    secrets['SMART_AI_KEYWORD'] = os.getenv('SMART_AI_KEYWORD', '').strip()   # 雲端聰明模型簡易關鍵字，例如 /smart
     if secrets['LOCAL_CHAT_PREFERRED'] and local_enabled:
         print("ℹ️ 已啟用優先使用本地模型聊天 (LOCAL_CHAT_PREFERRED=true)")
     if not local_enabled:
@@ -266,6 +267,26 @@ class TaggedResponseBot(discord.Client):
         if not (self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL')):
             return "本地模型未設定"
         return f"本地模型初始化失敗：{self._local_ai_init_error or '未知原因'}"
+
+    def build_mode_hint(self, current):
+        """回覆結尾的模型切換提示：列出「另外兩種」模型的使用方式。current 為 'local' / 'cloud' / 'smart'"""
+        def how(keyword, alias):
+            return f"「`{keyword}`」" + (f"或「`{alias}`」" if alias else "")
+        parts = []
+        if current != 'local' and self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL') \
+                and self.secrets.get('LOCAL_AI_ENABLED', True):
+            parts.append(f"使用{how(self.settings.get('LOCAL_MODE_KEYWORD', '/本地模型'), self.secrets.get('LOCAL_AI_KEYWORD', ''))}以嘗試使用本地模型")
+        if current != 'cloud':
+            parts.append(f"使用{how(self.settings.get('CLOUD_MODE_KEYWORD', '/雲端模型'), self.secrets.get('CLOUD_AI_KEYWORD', ''))}以嘗試使用一般雲端模型")
+        if current != 'smart':
+            parts.append(f"使用{how(self.settings.get('SMARTER_MODE_KEYWORD', '/聰明模型'), self.secrets.get('SMART_AI_KEYWORD', ''))}以嘗試使用雲端聰明模型")
+        return "> -# 💡 " + "。".join(parts) + "。"
+
+    def cloud_mode_of(self, is_smarter, model_name):
+        """雲端回覆實際屬於哪一種：聰明模式且用到聰明清單內的模型才算 smart，否則算一般雲端"""
+        if is_smarter and model_name in self.settings.get("SMARTER_MODEL_PRIORITY_LIST", []):
+            return 'smart'
+        return 'cloud'
 
     async def setup_hook(self):
         # 只在處理過被提及的訊息後、安靜 60 秒才釋放一次記憶體；完全閒置時沒有任何定時喚醒（省電）
@@ -464,11 +485,13 @@ class TaggedResponseBot(discord.Client):
             # 優先使用本地模型聊天（需本地模型已啟用）：沒有明確指定 /聰明模型 或 /雲端模型 時直接走本地模型；
             # /聰明模型 仍走聰明模型（失敗照原本流程回退一般雲端模型）
             _smart_kw = self.settings.get("SMARTER_MODE_KEYWORD", "/聰明模型")
+            smart_alias = self.secrets.get('SMART_AI_KEYWORD', '')
+            _smart_hit = bool(_smart_kw and _smart_kw in content_clean) or bool(smart_alias and smart_alias in content_clean)
             if (not is_local_model_mode and self.secrets.get('LOCAL_CHAT_PREFERRED')
                     and self.secrets.get('LOCAL_AI_ENABLED', True)
                     and self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL')
                     and not is_cloud_model_mode
-                    and not (_smart_kw and _smart_kw in content_clean)):
+                    and not _smart_hit):
                 is_local_model_mode = True
                 print("🏠 LOCAL_CHAT_PREFERRED=true，優先使用本地模型聊天")
 
@@ -548,7 +571,7 @@ class TaggedResponseBot(discord.Client):
 
             # 判斷是否啟動 Smarter Mode
             smarter_keywords = self.settings.get("SMARTER_MODE_KEYWORD", "/聰明模型")
-            is_smarter_mode = smarter_keywords and (smarter_keywords in content_clean)
+            is_smarter_mode = _smart_hit
             if is_smarter_mode:
                 print(f"🧠 偵測到 Smarter Mode 關鍵字: {smarter_keywords}")
 
@@ -596,7 +619,7 @@ class TaggedResponseBot(discord.Client):
                         print(f"   🖼️ 目標圖片網址: {target_image_url}")
 
                         # 準備 Prompt (移除所有指令關鍵字)
-                        prompt_text = content_clean.replace("/辨識圖片", "").replace(smarter_keywords, "").replace(local_keywords, "").replace(local_alias or "\0", "").replace(cloud_keywords or "\0", "").replace(cloud_alias or "\0", "").strip()
+                        prompt_text = content_clean.replace("/辨識圖片", "").replace(smarter_keywords, "").replace(smart_alias or "\0", "").replace(local_keywords, "").replace(local_alias or "\0", "").replace(cloud_keywords or "\0", "").replace(cloud_alias or "\0", "").strip()
                         if not prompt_text:
                             prompt_text = "請詳細描述這張圖片的內容。" # 預設 Prompt
 
@@ -692,7 +715,7 @@ class TaggedResponseBot(discord.Client):
                                 reply_content = "🤖 模型看完了圖片，但沒有回傳任何文字描述。"
                                 used_model = model_name
 
-                            footer_model_text = f"> -# 🤖 圖片辨識由本地模型「{model_name}」驅動。\n> -# 💡 使用「`/本地模型`」以嘗試使用此模型。"
+                            footer_model_text = f"> -# 🤖 圖片辨識由本地模型「{model_name}」驅動。\n{self.build_mode_hint('local')}"
 
                             footer = (
                                 f"\n"
@@ -743,13 +766,11 @@ class TaggedResponseBot(discord.Client):
                                 raise image_last_error
 
                             if response is not None and response.text:
+                                _hint = self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, model_name))
                                 if "gemini" in model_name.lower():
-                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemini AI 多模態大型語言模型「{model_name}」驅動。\n> -# 💡 使用「`/聰明模型`」以嘗試使用此模型。"
+                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemini AI 多模態大型語言模型「{model_name}」驅動。\n{_hint}"
                                 else:
-                                    if self.local_ai_client:
-                                        footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemma 多模態大型語言模型「{model_name}」驅動。\n> -# 💡 使用「`/聰明模型`」以嘗試存取更聰明的模型。使用「`/本地模型`」以嘗試存取本地模型"
-                                    else:
-                                        footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemma 多模態大型語言模型「{model_name}」驅動。\n> -# 💡 使用「`/聰明模型`」以嘗試存取更聰明的模型。"
+                                    footer_model_text = f"> -# 🤖 圖片辨識由 Google Gemma 多模態大型語言模型「{model_name}」驅動。\n{_hint}"
 
                                 footer = (
                                     f"\n"
@@ -1242,14 +1263,11 @@ class TaggedResponseBot(discord.Client):
                             extra_info = f" + 被回覆訊息前後 {ref_limit} 則"
 
                         if is_local_model_mode:
-                            footer_model_text = f"> -# 🤖 以上訊息由本地模型「{used_model}」驅動。\n> -# 💡 使用「`/本地模型`」以嘗試使用此模型。"
+                            footer_model_text = f"> -# 🤖 以上訊息由本地模型「{used_model}」驅動。\n{self.build_mode_hint('local')}"
                         elif "gemini" in used_model.lower():
-                            footer_model_text = f"> -# 🤖 以上訊息由業界領先的 Google Gemini AI 大型語言模型「{used_model}」驅動。\n> -# 💡 使用「`/聰明模型`」以嘗試使用此模型。"
+                            footer_model_text = f"> -# 🤖 以上訊息由業界領先的 Google Gemini AI 大型語言模型「{used_model}」驅動。\n{self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, used_model))}"
                         else:
-                            if self.local_ai_client:
-                                footer_model_text = f"> -# 🤖 以上訊息由 Google Gemma 開放權重模型「{used_model}」驅動。\n> -# 💡 使用「`/聰明模型`」以嘗試存取更聰明的模型。使用「`/本地模型`」以嘗試存取本地模型"
-                            else:
-                                footer_model_text = f"> -# 🤖 以上訊息由 Google Gemma 開放權重模型「{used_model}」驅動。\n> -# 💡 使用「`/聰明模型`」以嘗試存取更聰明的模型。"
+                            footer_model_text = f"> -# 🤖 以上訊息由 Google Gemma 開放權重模型「{used_model}」驅動。\n{self.build_mode_hint(self.cloud_mode_of(is_smarter_mode, used_model))}"
 
                         # 檢查是否發生了聰明模型回退
                         fallback_warning = ""
