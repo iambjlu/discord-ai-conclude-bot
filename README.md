@@ -93,6 +93,14 @@ LOCAL_AI_SERVER=http://172.20.10.3:8000/v1
 LOCAL_AI_MODEL=Qwen3.6-35B-A3B-6bit
 LOCAL_AI_API_KEY=0000
 LOCAL_AI_IMAGE_SUPPORT=true
+# 優先使用本地模型進行總結 (server.py，true/false，預設 false；本地模型失敗或未啟用時退回 Gemini)
+LOCAL_SUMMARY_PREFERRED=false
+# 優先使用本地模型聊天 (tagged_reply.py，true/false，預設 false；/聰明模型 仍走聰明模型，/雲端模型 強制走一般雲端模型)
+LOCAL_CHAT_PREFERRED=false
+# 本地模型的簡易關鍵字 (可選，與 /本地模型 並存)
+LOCAL_AI_KEYWORD=/local
+# 一般雲端模型的簡易關鍵字 (可選，與 /雲端模型 並存)
+CLOUD_AI_KEYWORD=/cloud
 
 # 覆蓋雲端模型清單 (可選，用逗號分隔、由左到右依序嘗試；未設定則使用程式內的預設值)
 
