@@ -25,7 +25,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 - 啟動瀏覽器時帶 `LEAN_CHROMIUM_ARGS`（關閉磁碟快取、當機回報、背景網路與同步），並使用 `new_context()`（無痕，Cookies／歷史只在記憶體），以減少硬碟寫入。
 
 ### `tagged_reply.py`（對話機器人）
-常駐，監聽 @Bot 提及並回覆；不寫暫存檔。本地模型（OpenAI 相容服務）由 `LOCAL_AI_ENABLED`（預設 true，設 false 即停用）與 `LOCAL_AI_SERVER`／`LOCAL_AI_MODEL`／`LOCAL_AI_API_KEY` 控制；另有 `LOCAL_AI_PREFERRED`（預設 false；true 時未加關鍵字的訊息也預設走本地模型，本地模型不可用則退回雲端，明確指定 `/聰明模型` 仍走雲端）與 `LOCAL_AI_KEYWORD`（本地模型簡易關鍵字如 `/local`，與 `/本地模型` 並存）；停用或任一必要欄位為空時不建立連線，使用 `/本地模型` 關鍵字時，`local_ai_unavailable_reason()` 會分開回報原因：已停用、未設定、初始化失敗（含錯誤內容）；連線逾時等呼叫時的錯誤則由原本的「模型發生錯誤」訊息回報。
+常駐，監聽 @Bot 提及並回覆；不寫暫存檔。本地模型（OpenAI 相容服務）由 `LOCAL_AI_ENABLED`（預設 true，設 false 即停用）與 `LOCAL_AI_SERVER`／`LOCAL_AI_MODEL`／`LOCAL_AI_API_KEY` 控制；另有 `LOCAL_CHAT_PREFERRED`（預設 false；true 時 `tagged_reply.py` 未加關鍵字的訊息預設走本地模型，`/聰明模型` 仍走聰明模型，`/雲端模型` 或 `CLOUD_AI_KEYWORD` 簡易關鍵字強制走一般雲端模型）、`LOCAL_SUMMARY_PREFERRED`（預設 false；true 時 `server.py` 的 `run_ai_summary`／`run_daily_ai_summary` 經 `try_local_summary()` 先用本地模型總結，失敗退回 Gemini，頁尾由 `summary_footer()` 依實際模型產生）與 `LOCAL_AI_KEYWORD`（本地模型簡易關鍵字如 `/local`，與 `/本地模型` 並存）；以上優先選項都需本地模型已啟用才生效，否則維持原本方案；停用或任一必要欄位為空時不建立連線，使用 `/本地模型` 關鍵字時，`local_ai_unavailable_reason()` 會分開回報原因：已停用、未設定、初始化失敗（含錯誤內容）；連線逾時等呼叫時的錯誤則由原本的「模型發生錯誤」訊息回報。
 - 待命時省記憶體：`google.genai`、`openai` 以 `_LazyModule` 延遲載入，`genai_client`／`local_ai_client` 為第一次使用才建立的 property；Discord 連線設定 `max_messages=100`、`member_cache_flags=none()`、`chunk_guilds_at_startup=False`（程式只用訊息附帶的 member 資料取暱稱）；`setup_hook` 啟動背景任務：處理過被提及的訊息後安靜 60 秒才呼叫一次 `release_memory()`（`gc.collect()` ＋ `malloc_zone_pressure_relief`），完全閒置時沒有任何定時喚醒（省電）。
 
 ### 其他

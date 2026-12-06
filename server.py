@@ -74,6 +74,31 @@ import signal
 #              設定與環境 (FUNCTIONS)
 # ==========================================
 
+
+_THINKING_LEVELS = ("minimal", "low", "medium", "high")
+# 舊版 SDK 不支援 thinking_level 時，改用 thinking_budget (token 數) 近似
+_THINKING_BUDGETS = {"minimal": 512, "low": 1024, "medium": 8192, "high": 24576}
+
+
+def _get_thinking_level(default="medium"):
+    """讀取 .env / 環境變數 THINKING_LEVEL (minimal/low/medium/high)，無效或未設定則用預設值"""
+    load_dotenv()
+    level = (os.getenv("THINKING_LEVEL") or "").strip().strip('"\'').lower()
+    if level and level not in _THINKING_LEVELS:
+        print(f"⚠️ THINKING_LEVEL 無效: {level}，改用預設 {default}")
+        level = ""
+    return level or default
+
+
+def build_thinking_config(model_name, level):
+    """依模型回傳 ThinkingConfig；不支援思考的模型 (如 Gemma) 回傳 None"""
+    m = re.match(r"gemini-(\d+)", (model_name or "").lower())
+    if not m or level not in _THINKING_LEVELS:
+        return None
+    if int(m.group(1)) >= 3 and "thinking_level" in types.ThinkingConfig.model_fields:
+        return types.ThinkingConfig(thinking_level=level)
+    return types.ThinkingConfig(thinking_budget=_THINKING_BUDGETS[level])
+
 def _env_model_list(name):
     """讀取 .env / 環境變數的模型清單，格式如 NAME="a","b" 或 NAME=a,b；未設定或為空則回傳 None
     (python-dotenv 不支援 "a","b" 這種寫法，因此自行解析 .env)"""
@@ -148,6 +173,7 @@ def get_settings():
         "SHOW_ATTACHMENTS": False,       # 是否顯示附件網址
         "SIMPLIFY_LINKS": True,          # 連結簡化
         "GEMINI_TOKEN_LIMIT": 120000,    # Token 上限
+        "THINKING_LEVEL": "medium",      # 思考層級 (minimal/low/medium/high)，可由 .env 的 THINKING_LEVEL 覆蓋
         "GEMINI_MODEL_PRIORITY_LIST": ["gemini-4-hydrogen","gemini-3.8-flash","gemini-2.5-flash","gemini-3.5-flash-lite","gemma-4-31b-it"], # 模型列表
         # "GEMINI_MODEL_PRIORITY_LIST": ["gemma-4-31b-it"], #測試用
         "IGNORE_TOKEN": "-# 🤖",         # 截斷標記
@@ -160,6 +186,8 @@ def get_settings():
 **結論**\n(總結內容)\n
 """,
     }
+
+    settings["THINKING_LEVEL"] = _get_thinking_level(settings["THINKING_LEVEL"])
 
     # .env 覆蓋模型清單 (逗號分隔)，未設定才使用上方寫死的預設值
     env_models = _env_model_list("SERVER_MODEL_LIST")
@@ -294,6 +322,20 @@ def get_secrets():
     else:
         print("✅ 讀取 WEATHER_KEY")
     secrets['WEATHER_KEY'] = weather_key
+
+    # 7. 本地模型 (OpenAI 相容服務)，與 tagged_reply.py 共用同一組 LOCAL_AI_* 設定
+    local_enabled = os.getenv('LOCAL_AI_ENABLED', 'true').lower() in ('true', '1', 'yes')
+    secrets['LOCAL_AI_SERVER'] = os.getenv('LOCAL_AI_SERVER', '').strip() if local_enabled else ''
+    secrets['LOCAL_AI_MODEL'] = os.getenv('LOCAL_AI_MODEL', '').strip() if local_enabled else ''
+    secrets['LOCAL_AI_API_KEY'] = os.getenv('LOCAL_AI_API_KEY', '')
+    # 優先使用本地模型進行總結（預設 false；本地模型未啟用時忽略，維持原本的 Gemini 方案）
+    prefer = os.getenv('LOCAL_SUMMARY_PREFERRED', 'false').lower() in ('true', '1', 'yes')
+    secrets['LOCAL_SUMMARY_PREFERRED'] = prefer
+    if prefer:
+        if secrets['LOCAL_AI_SERVER'] and secrets['LOCAL_AI_MODEL']:
+            print(f"✅ 優先使用本地模型總結 (LOCAL_SUMMARY_PREFERRED=true, 模型: {secrets['LOCAL_AI_MODEL']})")
+        else:
+            print("⚠️ LOCAL_SUMMARY_PREFERRED=true 但本地模型未啟用或未設定，將使用 Gemini")
 
     return secrets
 
@@ -520,6 +562,48 @@ async def send_split_message(channel, text):
     if buffer:
         await channel.send(buffer)
 
+def try_local_summary(prompt, secrets):
+    """優先使用本地模型總結 (LOCAL_SUMMARY_PREFERRED=true 且本地模型已啟用)。
+    成功回傳 (文字, 模型名稱)；未啟用、未優先或失敗回傳 (None, None)，由呼叫端退回 Gemini"""
+    if not secrets.get('LOCAL_SUMMARY_PREFERRED'):
+        return None, None
+    server, model = secrets.get('LOCAL_AI_SERVER'), secrets.get('LOCAL_AI_MODEL')
+    if not (server and model):
+        return None, None
+    print(f"   🏠 優先使用本地模型總結: {model}...")
+    local_client = None
+    try:
+        import openai
+        local_client = openai.OpenAI(base_url=server, api_key=secrets.get('LOCAL_AI_API_KEY') or None)
+        response = local_client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = (response.choices[0].message.content or "").strip() if response.choices else ""
+        if text:
+            print(f"   ✅ 本地模型 {model} 成功回應")
+            return text, model
+        print("   ⚠️ 本地模型未產生有效回應，退回 Gemini")
+    except Exception as e:
+        print(f"   ⚠️ 本地模型 {model} 失敗，退回 Gemini: {e}")
+    finally:
+        if local_client is not None:
+            try:
+                local_client.close()
+            except Exception:
+                pass
+    return None, None
+
+
+def summary_footer(used_model_name, secrets):
+    """依實際使用的模型回傳摘要頁尾文字"""
+    if used_model_name == secrets.get('LOCAL_AI_MODEL') and secrets.get('LOCAL_SUMMARY_PREFERRED'):
+        return f"> -# 🤖 以上重點摘要由本地模型「{used_model_name}」驅動。"
+    if "gemini" in used_model_name.lower():
+        return f"> -# 🤖 以上重點摘要由業界領先的 Google Gemini AI 大型語言模型「{used_model_name}」驅動。"
+    return f"> -# 🤖 以上重點摘要由 Google Gemma 開放權重模型「{used_model_name}」驅動。"
+
+
 async def run_ai_summary(client, settings, secrets):
     mode = settings.get("AI_SUMMARY_MODE", 2)
     tz = settings["TZ"]
@@ -701,8 +785,9 @@ async def run_ai_summary(client, settings, secrets):
             if target_ch:
                 print(f"   📣 準備發送至頻道: #{target_ch.name} ({target_ch.id})")
                 if collected_output:
-                    if gemini_key:
-                        print("   🤖 呼叫 Gemini 中...")
+                    local_summary_ready = bool(secrets.get('LOCAL_SUMMARY_PREFERRED') and secrets.get('LOCAL_AI_SERVER') and secrets.get('LOCAL_AI_MODEL'))
+                    if gemini_key or local_summary_ready:
+                        print("   🤖 呼叫 AI 總結中...")
                         
                         param_model_list = settings.get("GEMINI_MODEL_PRIORITY_LIST", ["gemini-4-hydrogen","gemini-3.8-flash","gemini-2.5-flash","gemini-3.5-flash-lite","gemma-4-31b-it"])
                         # 相容舊設定: 若只有 GEMINI_MODEL 則轉為 list
@@ -712,18 +797,24 @@ async def run_ai_summary(client, settings, secrets):
                         generated_text = None
                         used_model_name = None
 
-                        ai_client = genai.Client(api_key=gemini_key)
-                        try:
-                            prompt = f"請用繁體中文總結以下聊天內容\n{settings['GEMINI_SUMMARY_FORMAT']}\n\n{final_messages_str}"
-                            print(final_messages_str)
+                        prompt = f"請用繁體中文總結以下聊天內容\n{settings['GEMINI_SUMMARY_FORMAT']}\n\n{final_messages_str}"
+                        print(final_messages_str)
+                        generated_text, used_model_name = try_local_summary(prompt, secrets)
+                        if generated_text:
+                            param_model_list = []   # 本地模型已成功，不需再呼叫 Gemini
 
+                        ai_client = genai.Client(api_key=gemini_key) if (gemini_key and param_model_list) else None
+                        try:
                             for model_name in param_model_list:
                                 print(f"   🔄 嘗試模型: {model_name}...")
                                 try:
                                     response = ai_client.models.generate_content(
                                         model=model_name,
                                         contents=prompt,
-                                        config=types.GenerateContentConfig(max_output_tokens=settings["GEMINI_TOKEN_LIMIT"])
+                                        config=types.GenerateContentConfig(
+                                            max_output_tokens=settings["GEMINI_TOKEN_LIMIT"],
+                                            thinking_config=build_thinking_config(model_name, settings["THINKING_LEVEL"])
+                                        )
                                     )
                                     if response.text:
                                         generated_text = response.text
@@ -735,16 +826,14 @@ async def run_ai_summary(client, settings, secrets):
                                     print(f"   ⚠️ 模型 {model_name} 失敗: {e}")
                                     continue
                         finally:
-                            ai_client.close()
+                            if ai_client is not None:
+                                ai_client.close()
 
                         if generated_text and used_model_name:
                             start_str = target_time_ago.strftime('%Y年%m月%d日 %A %H:%M')
                             end_str = now.strftime('%H:%M')
                             
-                            if "gemini" in used_model_name.lower():
-                                footer_model_text = f"> -# 🤖 以上重點摘要由業界領先的 Google Gemini AI 大型語言模型「{used_model_name}」驅動。"
-                            else:
-                                footer_model_text = f"> -# 🤖 以上重點摘要由 Google Gemma 開放權重模型「{used_model_name}」驅動。"
+                            footer_model_text = summary_footer(used_model_name, secrets)
 
                             report = (
                                 f"# ✨ {hours} 小時重點摘要出爐囉！\n"
@@ -1047,11 +1136,12 @@ async def run_daily_ai_summary(client, settings, secrets):
         combined_text = "\n\n---\n\n".join(collected_summaries)
         
         gemini_key = secrets["GEMINI_API_KEY"]
-        if not gemini_key:
+        local_summary_ready = bool(secrets.get('LOCAL_SUMMARY_PREFERRED') and secrets.get('LOCAL_AI_SERVER') and secrets.get('LOCAL_AI_MODEL'))
+        if not gemini_key and not local_summary_ready:
             print("   ⚠️ 缺少 Gemini Key，跳過 AI 摘要")
             return
         
-        print("   🤖 呼叫 Gemini 進行整日總結...")
+        print("   🤖 呼叫 AI 進行整日總結...")
         
         param_model_list = settings.get("GEMINI_MODEL_PRIORITY_LIST", ["gemini-4-hydrogen","gemini-3.8-flash","gemini-2.5-flash","gemini-3.5-flash-lite","gemma-4-31b-it"])
         if "GEMINI_MODEL" in settings and "GEMINI_MODEL_PRIORITY_LIST" not in settings:
@@ -1060,7 +1150,7 @@ async def run_daily_ai_summary(client, settings, secrets):
         generated_text = None
         used_model_name = None
 
-        ai_client = genai.Client(api_key=gemini_key)
+        ai_client = None
         try:
             prompt = f"""請用繁體中文彙整以下多則「時段重點摘要」，產出一份完整的「{yesterday_str} 每日總結」。
 依照以下md格式對各頻道總結，並且適時使用換行幫助閱讀，盡量不要省略成員名(以暱稱為主)，不要多餘文字。如果有人提到何時要做什麼事，也請一併列出。必須認真思考。如果是深夜到凌晨的資料，請確認是否有混到隔天資料以免錯亂
@@ -1077,13 +1167,22 @@ async def run_daily_ai_summary(client, settings, secrets):
 
 {combined_text}"""
 
+            generated_text, used_model_name = try_local_summary(prompt, secrets)
+            if generated_text:
+                param_model_list = []   # 本地模型已成功，不需再呼叫 Gemini
+            elif gemini_key:
+                ai_client = genai.Client(api_key=gemini_key)
+
             for model_name in param_model_list:
                 print(f"   🔄 嘗試模型: {model_name}...")
                 try:
                     response = ai_client.models.generate_content(
                         model=model_name,
                         contents=prompt,
-                        config=types.GenerateContentConfig(max_output_tokens=settings["GEMINI_TOKEN_LIMIT"])
+                        config=types.GenerateContentConfig(
+                            max_output_tokens=settings["GEMINI_TOKEN_LIMIT"],
+                            thinking_config=build_thinking_config(model_name, settings["THINKING_LEVEL"])
+                        )
                     )
                     if response.text:
                         generated_text = response.text
@@ -1094,13 +1193,11 @@ async def run_daily_ai_summary(client, settings, secrets):
                     print(f"   ⚠️ 模型 {model_name} 失敗: {e}")
                     continue
         finally:
-            ai_client.close()
+            if ai_client is not None:
+                ai_client.close()
         
         if generated_text and used_model_name:
-            if "gemini" in used_model_name.lower():
-                footer_model_text = f"> -# 🤖 以上重點摘要由業界領先的 Google Gemini AI 大型語言模型「{used_model_name}」驅動。"
-            else:
-                footer_model_text = f"> -# 🤖 以上重點摘要由 Google Gemma 開放權重模型「{used_model_name}」驅動。"
+            footer_model_text = summary_footer(used_model_name, secrets)
             
             report = (
                 f"# 📰 {yesterday_str} 每日總結\n"

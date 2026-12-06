@@ -220,8 +220,10 @@ TAGGED_SMART_MODEL_LIST="gemini-2.5-flash","gemini-3.5-flash-lite"
 | `LOCAL_AI_MODEL` | 要使用的模型名稱（需和服務上載入的名稱一致） |
 | `LOCAL_AI_API_KEY` | API Key。**不能留空**：留空會在建立連線時失敗（顯示「初始化失敗」）。多數本地服務不檢查內容，隨便填一個即可，例如 `0000` |
 | `LOCAL_AI_IMAGE_SUPPORT` | 模型是否支援圖片輸入（預設 `true`）；不支援的模型請設為 `false` |
-| `LOCAL_AI_PREFERRED` | 優先使用本地模型（`true`/`false`，預設 `false`）；為 `true` 時，沒加任何關鍵字的訊息也會交給本地模型，本地模型未設定或已停用則照常使用雲端；明確加上 `/聰明模型` 仍使用雲端 |
+| `LOCAL_CHAT_PREFERRED` | 優先使用本地模型聊天（`true`/`false`，預設 `false`，用於 `tagged_reply.py`）；為 `true` 時，標注 bot 且沒加關鍵字的訊息交給本地模型。`/聰明模型` 仍使用聰明模型（失敗照原本流程回退一般雲端模型）；要用一般雲端模型請加 `/雲端模型` 或 `CLOUD_AI_KEYWORD` 的簡易關鍵字。本地模型未啟用時此選項無效，維持原本的雲端方案 |
+| `LOCAL_SUMMARY_PREFERRED` | 優先使用本地模型進行總結（`true`/`false`，預設 `false`，用於 `server.py` 的時段摘要與每日總結）；本地模型失敗或未啟用時退回 Gemini |
 | `LOCAL_AI_KEYWORD` | 本地模型的簡易關鍵字，例如 `/local`；與 `/本地模型` 並存，兩者皆可觸發本地模型（預設不設定） |
+| `CLOUD_AI_KEYWORD` | 一般雲端模型的簡易關鍵字，例如 `/cloud`；與 `/雲端模型` 並存（預設不設定）。僅在優先使用本地模型聊天時有意義 |
 | `LOCAL_AI_ENABLED` | 總開關（預設 `true`）；設為 `false` 時，上面的設定會被忽略，等同沒有本地模型 |
 
 `LOCAL_AI_SERVER` 與 `LOCAL_AI_MODEL` 兩者都有填、且 `LOCAL_AI_ENABLED` 不是 `false`，本地模型才會啟用。連線物件在第一次使用時才建立。

@@ -138,6 +138,7 @@ def get_settings():
         "SMARTER_TOTAL_MSG_LIMIT": 150,
         "SMARTER_MAX_MSG_LENGTH": 150,
         "LOCAL_MODE_KEYWORD": "/本地模型",
+        "CLOUD_MODE_KEYWORD": "/雲端模型",   # 優先使用本地模型聊天時，用來強制改走一般雲端模型
         "LOCAL_TOKEN_LIMIT": 120000,
         "LOCAL_TOTAL_MSG_LIMIT": 150,
         "LOCAL_MAX_MSG_LENGTH": 150,
@@ -187,12 +188,13 @@ def get_secrets():
     secrets['LOCAL_AI_API_KEY'] = local_api_key
     secrets['LOCAL_AI_IMAGE_SUPPORT'] = local_image_support
     secrets['LOCAL_AI_ENABLED'] = local_enabled
-    # 優先使用本地模型（未加任何關鍵字時預設走本地模型；本地模型不可用則退回雲端）
-    secrets['LOCAL_AI_PREFERRED'] = os.getenv('LOCAL_AI_PREFERRED', 'false').lower() in ('true', '1', 'yes')
-    # 本地模型的簡易關鍵字（例如 /local），與原本的 /本地模型 並存
+    # 優先使用本地模型聊天（未加任何關鍵字時預設走本地模型；本地模型未啟用則維持原本的雲端方案）
+    secrets['LOCAL_CHAT_PREFERRED'] = os.getenv('LOCAL_CHAT_PREFERRED', 'false').lower() in ('true', '1', 'yes')
+    # 本地模型／一般雲端模型的簡易關鍵字（例如 /local、/cloud），分別與 /本地模型、/雲端模型 並存
     secrets['LOCAL_AI_KEYWORD'] = os.getenv('LOCAL_AI_KEYWORD', '').strip()
-    if secrets['LOCAL_AI_PREFERRED'] and local_enabled:
-        print("ℹ️ 已啟用優先使用本地模型 (LOCAL_AI_PREFERRED=true)")
+    secrets['CLOUD_AI_KEYWORD'] = os.getenv('CLOUD_AI_KEYWORD', '').strip()
+    if secrets['LOCAL_CHAT_PREFERRED'] and local_enabled:
+        print("ℹ️ 已啟用優先使用本地模型聊天 (LOCAL_CHAT_PREFERRED=true)")
     if not local_enabled:
         print("ℹ️ 本地模型已停用 (LOCAL_AI_ENABLED=false)")
     else:
@@ -454,14 +456,21 @@ class TaggedResponseBot(discord.Client):
             local_alias = self.secrets.get('LOCAL_AI_KEYWORD', '')
             is_local_model_mode = bool(local_keywords and (local_keywords in content_clean)) \
                 or bool(local_alias and (local_alias in content_clean))
-            # 優先使用本地模型：沒有明確指定 /聰明模型 時，本地模型可用就直接走本地模型
+            # 一般雲端模型的手動關鍵字（/雲端模型 或 .env 的 CLOUD_AI_KEYWORD）
+            cloud_keywords = self.settings.get("CLOUD_MODE_KEYWORD", "/雲端模型")
+            cloud_alias = self.secrets.get('CLOUD_AI_KEYWORD', '')
+            is_cloud_model_mode = bool(cloud_keywords and (cloud_keywords in content_clean)) \
+                or bool(cloud_alias and (cloud_alias in content_clean))
+            # 優先使用本地模型聊天（需本地模型已啟用）：沒有明確指定 /聰明模型 或 /雲端模型 時直接走本地模型；
+            # /聰明模型 仍走聰明模型（失敗照原本流程回退一般雲端模型）
             _smart_kw = self.settings.get("SMARTER_MODE_KEYWORD", "/聰明模型")
-            if (not is_local_model_mode and self.secrets.get('LOCAL_AI_PREFERRED')
+            if (not is_local_model_mode and self.secrets.get('LOCAL_CHAT_PREFERRED')
                     and self.secrets.get('LOCAL_AI_ENABLED', True)
                     and self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL')
+                    and not is_cloud_model_mode
                     and not (_smart_kw and _smart_kw in content_clean)):
                 is_local_model_mode = True
-                print("🏠 LOCAL_AI_PREFERRED=true，優先使用本地模型")
+                print("🏠 LOCAL_CHAT_PREFERRED=true，優先使用本地模型聊天")
 
             # ── 本地模型圖片偵測 ──
             local_image_urls: list[str] = []
@@ -587,7 +596,7 @@ class TaggedResponseBot(discord.Client):
                         print(f"   🖼️ 目標圖片網址: {target_image_url}")
 
                         # 準備 Prompt (移除所有指令關鍵字)
-                        prompt_text = content_clean.replace("/辨識圖片", "").replace(smarter_keywords, "").replace(local_keywords, "").replace(local_alias or "\0", "").strip()
+                        prompt_text = content_clean.replace("/辨識圖片", "").replace(smarter_keywords, "").replace(local_keywords, "").replace(local_alias or "\0", "").replace(cloud_keywords or "\0", "").replace(cloud_alias or "\0", "").strip()
                         if not prompt_text:
                             prompt_text = "請詳細描述這張圖片的內容。" # 預設 Prompt
 
