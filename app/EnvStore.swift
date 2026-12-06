@@ -50,5 +50,7 @@ enum EnvStore {
     LOCAL_AI_MODEL=
     LOCAL_AI_API_KEY=
     LOCAL_AI_IMAGE_SUPPORT=true
+    LOCAL_AI_PREFERRED=false
+    LOCAL_AI_KEYWORD=
     """
 }
