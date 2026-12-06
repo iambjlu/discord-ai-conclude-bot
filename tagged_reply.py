@@ -272,7 +272,7 @@ class TaggedResponseBot(discord.Client):
 
     def build_mode_hint(self, current):
         """回覆結尾的模型切換提示：列出另外兩種模型的使用方式，但「預設模式」不需要關鍵字就會使用，不列出。
-        current 為 'local' / 'cloud' / 'smart'。回傳值開頭含換行；沒有任何要提示的內容時回傳空字串"""
+        current 為 'local' / 'cloud' / 'smart'。每種模型一行（🏡 本地、☁️ 雲端、💡 聰明），每行開頭含換行；沒有任何要提示的內容時回傳空字串"""
         local_ok = bool(self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL')
                         and self.secrets.get('LOCAL_AI_ENABLED', True))
         default_mode = 'local' if (local_ok and self.secrets.get('LOCAL_CHAT_PREFERRED')) else 'cloud'
@@ -280,12 +280,12 @@ class TaggedResponseBot(discord.Client):
             return f"「`{keyword}`」" + (f"或「`{alias}`」" if alias else "")
         parts = []
         if current != 'local' and default_mode != 'local' and local_ok:
-            parts.append(f"使用{how(self.settings.get('LOCAL_MODE_KEYWORD', '/本地模型'), self.secrets.get('LOCAL_AI_KEYWORD', ''))}以嘗試使用本地模型")
+            parts.append(f"🏡 使用{how(self.settings.get('LOCAL_MODE_KEYWORD', '/本地模型'), self.secrets.get('LOCAL_AI_KEYWORD', ''))}以嘗試使用本地模型。")
         if current != 'cloud' and default_mode != 'cloud':
-            parts.append(f"使用{how(self.settings.get('CLOUD_MODE_KEYWORD', '/雲端模型'), self.secrets.get('CLOUD_AI_KEYWORD', ''))}以嘗試使用一般雲端模型")
+            parts.append(f"☁️ 使用{how(self.settings.get('CLOUD_MODE_KEYWORD', '/雲端模型'), self.secrets.get('CLOUD_AI_KEYWORD', ''))}以嘗試使用一般雲端模型。")
         if current != 'smart':
-            parts.append(f"使用{how(self.settings.get('SMARTER_MODE_KEYWORD', '/聰明模型'), self.secrets.get('SMART_AI_KEYWORD', ''))}以嘗試使用雲端聰明模型")
-        return ("\n> -# 💡 " + "。".join(parts) + "。") if parts else ""
+            parts.append(f"💡 使用{how(self.settings.get('SMARTER_MODE_KEYWORD', '/聰明模型'), self.secrets.get('SMART_AI_KEYWORD', ''))}以嘗試使用雲端聰明模型。")
+        return "".join(f"\n> -# {line}" for line in parts)
 
     def cloud_mode_of(self, is_smarter, model_name):
         """雲端回覆實際屬於哪一種：聰明模式且用到聰明清單內的模型才算 smart，否則算一般雲端"""
