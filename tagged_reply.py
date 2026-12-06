@@ -187,6 +187,12 @@ def get_secrets():
     secrets['LOCAL_AI_API_KEY'] = local_api_key
     secrets['LOCAL_AI_IMAGE_SUPPORT'] = local_image_support
     secrets['LOCAL_AI_ENABLED'] = local_enabled
+    # 優先使用本地模型（未加任何關鍵字時預設走本地模型；本地模型不可用則退回雲端）
+    secrets['LOCAL_AI_PREFERRED'] = os.getenv('LOCAL_AI_PREFERRED', 'false').lower() in ('true', '1', 'yes')
+    # 本地模型的簡易關鍵字（例如 /local），與原本的 /本地模型 並存
+    secrets['LOCAL_AI_KEYWORD'] = os.getenv('LOCAL_AI_KEYWORD', '').strip()
+    if secrets['LOCAL_AI_PREFERRED'] and local_enabled:
+        print("ℹ️ 已啟用優先使用本地模型 (LOCAL_AI_PREFERRED=true)")
     if not local_enabled:
         print("ℹ️ 本地模型已停用 (LOCAL_AI_ENABLED=false)")
     else:
@@ -445,7 +451,17 @@ class TaggedResponseBot(discord.Client):
 
             # 判斷是否啟動本地模型模式
             local_keywords = self.settings.get("LOCAL_MODE_KEYWORD", "/本地模型")
-            is_local_model_mode = local_keywords and (local_keywords in content_clean)
+            local_alias = self.secrets.get('LOCAL_AI_KEYWORD', '')
+            is_local_model_mode = bool(local_keywords and (local_keywords in content_clean)) \
+                or bool(local_alias and (local_alias in content_clean))
+            # 優先使用本地模型：沒有明確指定 /聰明模型 時，本地模型可用就直接走本地模型
+            _smart_kw = self.settings.get("SMARTER_MODE_KEYWORD", "/聰明模型")
+            if (not is_local_model_mode and self.secrets.get('LOCAL_AI_PREFERRED')
+                    and self.secrets.get('LOCAL_AI_ENABLED', True)
+                    and self.secrets.get('LOCAL_AI_SERVER') and self.secrets.get('LOCAL_AI_MODEL')
+                    and not (_smart_kw and _smart_kw in content_clean)):
+                is_local_model_mode = True
+                print("🏠 LOCAL_AI_PREFERRED=true，優先使用本地模型")
 
             # ── 本地模型圖片偵測 ──
             local_image_urls: list[str] = []
@@ -519,7 +535,7 @@ class TaggedResponseBot(discord.Client):
                     txt_attachment_context = "\n\n" + "\n\n".join(txt_attachment_texts)
 
             if is_local_model_mode:
-                print(f"🏠 偵測到本地模型關鍵字: {local_keywords}")
+                print(f"🏠 本地模型模式啟用 (關鍵字: {local_keywords} / {local_alias or '無簡易關鍵字'})")
 
             # 判斷是否啟動 Smarter Mode
             smarter_keywords = self.settings.get("SMARTER_MODE_KEYWORD", "/聰明模型")
@@ -571,7 +587,7 @@ class TaggedResponseBot(discord.Client):
                         print(f"   🖼️ 目標圖片網址: {target_image_url}")
 
                         # 準備 Prompt (移除所有指令關鍵字)
-                        prompt_text = content_clean.replace("/辨識圖片", "").replace(smarter_keywords, "").replace(local_keywords, "").strip()
+                        prompt_text = content_clean.replace("/辨識圖片", "").replace(smarter_keywords, "").replace(local_keywords, "").replace(local_alias or "\0", "").strip()
                         if not prompt_text:
                             prompt_text = "請詳細描述這張圖片的內容。" # 預設 Prompt
 
