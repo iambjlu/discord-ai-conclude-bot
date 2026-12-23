@@ -378,7 +378,7 @@ BUNDLE_BROWSERS=1 ./build_app.sh    # 連 Chromium 一起內附（約多 500 MB�
 ### 第一次使用
 1.  依上面的需求準備好 Python 3.11 以上，並把 `DiscordBot.app` 放到「應用程式」資料夾後開啟。App 會在選單列出現圖示（預設也會開啟主視窗）。
 2.  到主視窗的 **「設定檔」** 分頁。第一次沒有設定檔時，按 **「建立範本」**，App 會在 iCloud Drive 建立 `DiscordAIConcludeBot/bot.env`。
-3.  填入內容後按 **「儲存並重新啟動標注回覆」**（快捷鍵 ⌘S）。欄位與 Python 版的 `.env` 相同：
+3.  填入內容後按 **「儲存並重新啟動標注回覆」**（快捷鍵 ⌘S）；暫時不想重啟可按 **「只儲存」**（⇧⌘S），標注回覆下次啟動時才套用，排程任務則在下次執行時套用。欄位與 Python 版的 `.env` 相同：
     *   必填：`DISCORD_BOT_TOKEN`、`GEMINI_API_KEY`、`SOURCE_CHANNEL_IDS`、`TARGET_CHANNEL_ID`。
     *   選填：`TARGET_PREVIEW_ID`（連結預覽頻道）、`TARGET_WEATHER_ID`、`WEATHER_KEY`（天氣）、`HELLO_MSG_ID`（系統資訊推播頻道）、`LOCAL_AI_ENABLED`／`LOCAL_AI_SERVER`／`LOCAL_AI_MODEL`／`LOCAL_AI_API_KEY`／`LOCAL_AI_IMAGE_SUPPORT`（本地模型）。
     *   App 專用（選填）：`BOT_BROWSER`（指定渲染瀏覽器，見下方設定）。

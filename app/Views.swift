@@ -236,6 +236,9 @@ struct EnvTab: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 HStack {
                     Button("儲存並重新啟動標注回覆") { model.saveEnv() }.keyboardShortcut("s")
+                    Button("只儲存") { model.saveEnv(restart: false) }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                        .help("儲存但不重新啟動，標注回覆下次啟動時才套用（⇧⌘S）")
                     Button("重新讀取") { model.refreshEnv() }
                     Button("在 Finder 顯示") { NSWorkspace.shared.activateFileViewerSelecting([EnvStore.file]) }
                     Text(model.envMessage).font(.caption).foregroundStyle(.secondary)

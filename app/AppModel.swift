@@ -97,13 +97,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 存檔後如果有在跑就重新啟動，讓新設定生效
-    func saveEnv() {
+    /// 存檔；restart 為 true 時，標注回覆有在跑就重新啟動讓新設定生效，否則等下次啟動才套用
+    func saveEnv(restart: Bool = true) {
         do {
             try EnvStore.write(envText)
             envAvailability = .ready
             envMessage = "已儲存到 iCloud Drive"
-            if tagged.isRunning { restartTagged() }
+            guard tagged.isRunning else { return }
+            if restart { restartTagged() } else { envMessage = "已儲存，標注回覆下次啟動時生效" }
         } catch {
             envMessage = "儲存失敗：\(error.localizedDescription)"
         }

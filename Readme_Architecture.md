@@ -49,7 +49,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 兩個 `BotRunner` 的總管、排程計時（每 60 秒檢查，tolerance 20 秒讓系統合併喚醒以省電，每約 10 分鐘呼叫 `malloc_zone_pressure_relief` 釋放記憶體）、`bot.env` 讀寫、偏好設定（UserDefaults，含 `logToDisk`、`logMaxLines`、`browserChoice`）。`browserChoice`（auto／chrome／edge／brave／chromium）非 auto 時以 `BOT_BROWSER` 傳給 Python。
 
 ### `Views.swift`
-主視窗：最上方是標題「Discord AI Conclude Bot」，其下為狀態、設定（含渲染瀏覽器下拉選單、「把日誌寫入硬碟」開關）、日誌、設定檔分頁。選單列面板展開時顯示記憶體使用量；最上方是不可點的標題「Discord AI Conclude Bot」，其下是「開啟主視窗」，再依序為狀態列、標注回覆控制、立即執行排程任務、結束，點按任何按鈕後都會先收合彈窗（`closePanel()`）。日誌分頁用 `LogTextView` 顯示，並有「複製全部」（複製完整內容）。
+主視窗：最上方是標題「Discord AI Conclude Bot」，其下為狀態、設定（含渲染瀏覽器下拉選單、「把日誌寫入硬碟」開關）、日誌、設定檔分頁。選單列面板展開時顯示記憶體使用量；最上方是不可點的標題「Discord AI Conclude Bot」，其下是「開啟主視窗」，再依序為狀態列、標注回覆控制、立即執行排程任務、結束，點按任何按鈕後都會先收合彈窗（`closePanel()`）。設定檔分頁可「儲存並重新啟動標注回覆」（⌘S）或「只儲存」（⇧⌘S，`saveEnv(restart: false)`，標注回覆下次啟動、排程任務下次執行時才套用）。日誌分頁用 `LogTextView` 顯示，並有「複製全部」（複製完整內容）。
 
 ### `LogTextView.swift`
 日誌頁的文字區，包裝 `NSTextView`（TextKit 1、非連續排版），可跨行選取、⌘A／⌘C、⌘F 搜尋。`LogTextUpdater` 依 `BotRunner.droppedLines`（開頭累計移除行數）只增刪有變動的行，上千行也不會卡；停在底部且沒有選取文字時才自動捲到最新，往上看舊日誌時畫面停在原處；單行超過 2000 字在畫面上截斷。
