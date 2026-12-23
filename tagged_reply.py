@@ -67,6 +67,7 @@ def release_memory():
         pass
 import aiohttp
 import base64
+import mimetypes
 
 def _env_model_list(name):
     """讀取 .env / 環境變數的模型清單，格式如 NAME="a","b" 或 NAME=a,b；未設定或為空則回傳 None
@@ -90,41 +91,51 @@ def _env_model_list(name):
     items = [m.strip() for m in items if m.strip()]
     return items or None
 
-# 本地模型可讀的純文字類附件（內容直接放進提示詞；txt／html 另有原本的處理）
-_TEXT_FILE_EXTS = (".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".yaml", ".yml", ".toml", ".ini",
-                   ".cfg", ".conf", ".log", ".py", ".js", ".ts", ".tsx", ".jsx", ".css", ".swift", ".java", ".kt",
-                   ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".rb", ".php", ".sh", ".sql", ".srt", ".vtt", ".tex")
+def clip_text(text, limit):
+    return text if len(text) <= limit else text[:limit] + "\n...(內容過長，已截斷)"
 
 
-def is_text_file(filename, content_type):
-    return (content_type or "").startswith("text/") or filename.lower().endswith(_TEXT_FILE_EXTS)
-
-
-def is_pdf_file(filename, content_type):
-    return "application/pdf" in (content_type or "") or filename.lower().endswith(".pdf")
+def decode_text(data):
+    """純文字檔回傳內容，其他（二進位檔）回傳 None"""
+    try:
+        return None if b"\x00" in data else data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
 
 
 def build_file_part(filename, data):
-    """OpenAI Chat Completions 的檔案輸入格式（規格上只支援 PDF）"""
+    """OpenAI Chat Completions 的檔案輸入格式（官方規格只保證 PDF，其他類型由服務自行處理）"""
+    mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     return {"type": "file", "file": {"filename": filename,
-            "file_data": "data:application/pdf;base64," + base64.b64encode(data).decode("ascii")}}
+            "file_data": f"data:{mime};base64," + base64.b64encode(data).decode("ascii")}}
 
 
-async def create_with_file_fallback(client, content_parts, file_parts, **kwargs):
-    """送出訊息並附上檔案；服務不接受檔案（4xx／5xx 格式錯誤）時改為不附檔重試一次。回傳 (response, 檔案是否送出)"""
+async def create_with_file_fallback(client, content_parts, files, max_chars, **kwargs):
+    """送出訊息並原樣附上檔案 files=[(檔名, bytes)]。服務不接受檔案時不附檔重試一次：純文字檔改放進提示詞，其餘請模型不要猜。
+    回傳 (response, 已讀取的檔名, 未讀取的檔名)"""
     async def send(parts):
         content = parts[0]["text"] if len(parts) == 1 else parts     # 沒有附圖附檔時維持純文字格式
         return await client.chat.completions.create(messages=[{"role": "user", "content": content}], **kwargs)
-    if not file_parts:
-        return await send(content_parts), False
+    if not files:
+        return await send(content_parts), [], []
     try:
-        return await send(content_parts + file_parts), True
+        response = await send(content_parts + [build_file_part(n, d) for n, d in files])
+        return response, [n for n, _ in files], []
     except openai.APIStatusError as e:
-        if e.status_code not in (400, 415, 422, 500, 501):
+        if e.status_code not in (400, 413, 415, 422, 500, 501):
             raise
         print(f"   ⚠️ 本地模型服務不接受檔案，改為不附檔重試: {e}")
-    note = {"type": "text", "text": content_parts[0]["text"] + "\n\n（系統提示：PDF 附件無法讀取，請直接告知使用者你看不到檔案內容，不要猜測。）"}
-    return await send([note] + content_parts[1:]), False
+    text, read, unread = content_parts[0]["text"], [], []
+    for name, data in files:
+        content = decode_text(data)
+        if content:
+            text += f"\n\n[附件檔案: {name}]\n{clip_text(content, max_chars)}"
+            read.append(name)
+        else:
+            unread.append(name)
+    if unread:
+        text += f"\n\n（系統提示：附件 {'、'.join(unread)} 無法讀取，請直接告知使用者你看不到內容，不要猜測。）"
+    return await send([{"type": "text", "text": text}] + content_parts[1:]), read, unread
 
 
 def get_settings():
@@ -182,7 +193,8 @@ def get_settings():
         "LOCAL_AI_IMAGE_SUPPORT": True,   # 本地模型是否支援圖片辨識 (可由環境變數 LOCAL_AI_IMAGE_SUPPORT 覆蓋)
         "TXT_ATTACHMENT_MAX_CHARS": 20000,     # 標注/回覆訊息的 txt 附件，完整讀取上限
         "TXT_ATTACHMENT_CONTEXT_CHARS": 100,   # 非標注/回覆(一般歷史)訊息的 txt 附件，僅預覽這麼多字
-        "LOCAL_FILE_MAX_BYTES": 10 * 1024 * 1024,   # 本地模型讀檔：單一檔案大小上限 (PDF 與程式碼等文字檔)
+        "LOCAL_FILE_MAX_BYTES": 10 * 1024 * 1024,   # 本地模型讀檔：單一檔案大小上限
+        "LOCAL_FILE_TOTAL_BYTES": 20 * 1024 * 1024, # 本地模型讀檔：同一則訊息的總大小上限
         "HTML_ATTACHMENT_MAX_CHARS": 20000,    # 標注/回覆訊息的 html 附件，完整讀取上限
     }
 
@@ -225,7 +237,7 @@ def get_secrets():
     secrets['LOCAL_AI_MODEL'] = local_model
     secrets['LOCAL_AI_API_KEY'] = local_api_key
     secrets['LOCAL_AI_IMAGE_SUPPORT'] = local_image_support
-    # 是否把 PDF 附件以 OpenAI 檔案格式傳給本地模型（文字類檔案不受此選項影響）
+    # 是否允許把附件檔案原樣傳給本地模型（服務不支援檔案格式時可設 false）
     secrets['LOCAL_AI_FILE_SUPPORT'] = os.getenv('LOCAL_AI_FILE_SUPPORT', 'true').lower() in ('true', '1', 'yes')
     secrets['LOCAL_AI_ENABLED'] = local_enabled
     # 優先使用本地模型聊天（未加任何關鍵字時預設走本地模型；本地模型未啟用則維持原本的雲端方案）
@@ -572,10 +584,9 @@ class TaggedResponseBot(discord.Client):
             # ── TXT / HTML 附件偵測（讀取文字檔內容並注入 prompt，雲端與本地模型皆適用）──
             # 標注或回覆該則訊息：完整讀取 (txt / html)
             # 一般歷史訊息 (未標注或回覆)：txt 僅預覽少量字元，html 不讀取
-            # 本地模型另可讀取其他文字類檔案（程式碼、csv、json…）與 PDF（以檔案格式傳送）
+            # 本地模型 (LOCAL_AI_FILE_SUPPORT=true)：所有類型的檔案都原樣傳送，由模型／服務自行處理
             txt_attachment_context = ""
-            local_file_parts: list[dict] = []
-            pdf_names: list[str] = []
+            local_files: list[tuple[str, bytes]] = []
             read_file_names: list[str] = []
             unread_file_notes: list[str] = []
             target_for_txt: discord.Message | None = None
@@ -597,38 +608,32 @@ class TaggedResponseBot(discord.Client):
                 txt_max_chars = self.settings.get("TXT_ATTACHMENT_MAX_CHARS", 20000)
                 html_max_chars = self.settings.get("HTML_ATTACHMENT_MAX_CHARS", 20000)
                 txt_attachment_texts: list[str] = []
+                local_file_ok = is_local_model_mode and self.secrets.get('LOCAL_AI_FILE_SUPPORT', True)
                 for att in target_for_txt.attachments:
+                    if local_file_ok and "image" not in (att.content_type or ""):
+                        used = sum(len(d) for _, d in local_files)
+                        if (att.size > self.settings.get("LOCAL_FILE_MAX_BYTES", 10 * 1024 * 1024)
+                                or used + att.size > self.settings.get("LOCAL_FILE_TOTAL_BYTES", 20 * 1024 * 1024)):
+                            unread_file_notes.append(f"{att.filename}（檔案太大）")
+                            continue
+                        try:
+                            local_files.append((att.filename, await att.read()))
+                            print(f"📎 附上檔案: {att.filename} ({att.size} bytes)")
+                        except Exception as e:
+                            unread_file_notes.append(f"{att.filename}（下載失敗）")
+                            print(f"⚠️ 讀取附件失敗: {att.filename} - {e}")
+                        continue
                     if _is_txt_attachment(att):
                         max_chars = txt_max_chars
                     elif _is_html_attachment(att):
                         max_chars = html_max_chars
-                    elif not is_local_model_mode or "image" in (att.content_type or ""):
-                        continue
-                    elif not (is_text_file(att.filename, att.content_type) or is_pdf_file(att.filename, att.content_type)):
-                        unread_file_notes.append(f"{att.filename}（不支援的類型）")
-                        continue
-                    elif att.size > self.settings.get("LOCAL_FILE_MAX_BYTES", 10 * 1024 * 1024):
-                        unread_file_notes.append(f"{att.filename}（檔案太大）")
-                        continue
-                    elif is_pdf_file(att.filename, att.content_type):
-                        if not self.secrets.get('LOCAL_AI_FILE_SUPPORT', True):
-                            unread_file_notes.append(f"{att.filename}（PDF 讀取已關閉）")
-                            continue
-                        try:
-                            local_file_parts.append(build_file_part(att.filename, await att.read()))
-                            pdf_names.append(att.filename)
-                            print(f"📎 讀取到 PDF 附件: {att.filename} ({att.size} bytes)")
-                        except Exception as e:
-                            unread_file_notes.append(f"{att.filename}（下載失敗）")
-                            print(f"⚠️ 讀取 PDF 附件失敗: {att.filename} - {e}")
-                        continue
                     else:
-                        max_chars = txt_max_chars
+                        if is_local_model_mode and "image" not in (att.content_type or ""):
+                            unread_file_notes.append(f"{att.filename}（讀檔功能已關閉）")
+                        continue
                     try:
                         raw = await att.read()
-                        text = raw.decode("utf-8", errors="ignore")
-                        if len(text) > max_chars:
-                            text = text[:max_chars] + "\n...(內容過長，已截斷)"
+                        text = clip_text(raw.decode("utf-8", errors="ignore"), max_chars)
                         txt_attachment_texts.append(f"[附件檔案: {att.filename}]\n{text}")
                         read_file_names.append(att.filename)
                         print(f"📄 讀取到文字/HTML附件: {att.filename} ({len(text)} 字元)")
@@ -675,7 +680,9 @@ class TaggedResponseBot(discord.Client):
                 except Exception as e:
                     print(f"   ⚠️ 無法讀取回覆的圖片訊息: {e}")
 
-            if image_from_message or has_image_command:
+            # 本地模型且同時有其他檔案時，走下方聊天流程（圖片與檔案一起送），不走只看圖片的流程
+            has_local_files = is_local_model_mode and bool(local_files or read_file_names)
+            if (image_from_message or has_image_command) and not has_local_files:
                 print(f"📸 收到圖片辨識請求: {message.author} 在 #{message.channel}")
 
                 async with message.channel.typing():
@@ -1227,17 +1234,16 @@ class TaggedResponseBot(discord.Client):
                                 # 純文字模式
                                 content_parts = [{"type": "text", "text": prompt_text}]
 
-                            response, files_sent = await create_with_file_fallback(
-                                self.local_ai_client, content_parts, local_file_parts,
+                            response, files_read, files_unread = await create_with_file_fallback(
+                                self.local_ai_client, content_parts, local_files,
+                                self.settings.get("TXT_ATTACHMENT_MAX_CHARS", 20000),
                                 model=model_name,
                                 max_tokens=iter_token_limit,
                                 temperature=iter_temperature,
                             )
 
-                            if files_sent:
-                                read_file_names.extend(pdf_names)
-                            else:
-                                unread_file_notes.extend(f"{n}（本地模型服務不接受 PDF）" for n in pdf_names)
+                            read_file_names.extend(files_read)
+                            unread_file_notes.extend(f"{n}（本地模型服務不接受此檔案）" for n in files_unread)
 
                             if response.choices and response.choices[0].message.content:
                                 reply_content = response.choices[0].message.content

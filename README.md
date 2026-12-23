@@ -93,7 +93,7 @@ LOCAL_AI_SERVER=http://172.20.10.3:8000/v1
 LOCAL_AI_MODEL=Qwen3.6-35B-A3B-6bit
 LOCAL_AI_API_KEY=0000
 LOCAL_AI_IMAGE_SUPPORT=true
-# 是否把 PDF 附件傳給本地模型 (true/false，預設 true)
+# 是否允許把附件檔案（不限類型）傳給本地模型 (true/false，預設 true；服務不相容時設 false)
 LOCAL_AI_FILE_SUPPORT=true
 # 本地模型是否具備搜尋功能 (true/false，預設 false；雲端模型一律不能搜尋)
 LOCAL_AI_SEARCH=false
@@ -237,7 +237,7 @@ TAGGED_SMART_MODEL_LIST=gemini-2.5-flash,gemini-3.5-flash-lite
 | `LOCAL_AI_MODEL` | 要使用的模型名稱（需和服務上載入的名稱一致） |
 | `LOCAL_AI_API_KEY` | API Key。**不能留空**：留空會在建立連線時失敗（顯示「初始化失敗」）。多數本地服務不檢查內容，隨便填一個即可，例如 `0000` |
 | `LOCAL_AI_IMAGE_SUPPORT` | 模型是否支援圖片輸入（預設 `true`）；不支援的模型請設為 `false` |
-| `LOCAL_AI_FILE_SUPPORT` | 是否把 PDF 附件傳給本地模型（預設 `true`）；服務不接受時會自動改為不附檔重試 |
+| `LOCAL_AI_FILE_SUPPORT` | 是否允許把附件檔案（不限類型）傳給本地模型（預設 `true`）；服務不相容時設為 `false` |
 | `LOCAL_AI_SEARCH` | 本地模型是否具備搜尋功能（`true`/`false`，預設 `false`）；為 `true` 時，本地模型的提示詞不再寫「時效性資訊不回答」，改為允許搜尋後回答，回覆結尾也不再註明不參考網路資料。雲端模型一律不能搜尋，不受影響 |
 | `LOCAL_CHAT_PREFERRED` | 優先使用本地模型聊天（`true`/`false`，預設 `false`，用於 `tagged_reply.py`）；為 `true` 時，標注 bot 且沒加關鍵字的訊息交給本地模型。`/聰明模型` 仍使用聰明模型（失敗照原本流程回退一般雲端模型）；要用一般雲端模型請加 `/雲端模型` 或 `CLOUD_AI_KEYWORD` 的簡易關鍵字。本地模型未啟用時此選項無效，維持原本的雲端方案 |
 | `LOCAL_SUMMARY_PREFERRED` | 優先使用本地模型進行總結（`true`/`false`，預設 `false`，用於 `server.py` 的時段摘要與每日總結）；本地模型失敗或未啟用時退回 Gemini |
@@ -276,10 +276,11 @@ TAGGED_SMART_MODEL_LIST=gemini-2.5-flash,gemini-3.5-flash-lite
 *   模型不支援圖片時請設成 `false`，bot 就不會把圖片送給它，回覆結尾也會註明圖片辨識已關閉。
 
 #### 讀取檔案
-標注 bot 並附上檔案，或回覆一則有檔案的訊息，本地模型就能讀取（單檔上限 10 MB）：
-*   **文字類檔案**（txt、html、md、csv、json、程式碼等）：讀出內容放進提示詞，任何模型都能用，過長會截斷。
-*   **PDF**：以 OpenAI 相容 API 的檔案格式傳送，是否讀得到取決於服務與模型。服務拒收時會改為不附檔回答，並在回覆結尾註明。
-*   Word、Excel、壓縮檔等不支援。訊息同時有圖片時只做圖片辨識。
+`LOCAL_AI_FILE_SUPPORT=true`（預設）時，標注 bot 並附上檔案，或回覆一則有檔案的訊息，檔案就會傳給本地模型：
+*   **不限類型**：PDF、Word、Excel、md、程式碼、壓縮檔等都原樣以 OpenAI 相容 API 的檔案格式傳送，讀不讀得懂取決於服務與模型。
+*   單檔上限 10 MB，同一則訊息合計 20 MB；可以同時附上圖片和檔案。
+*   服務拒收時會自動不附檔重試，純文字檔改放進提示詞，其餘在回覆結尾註明未讀取。
+*   服務不相容（報錯，或忽略檔案、答非所問）時請設成 `false`：不再傳送檔案，只讀取 txt／html 的文字內容。
 
 #### 無法使用時會看到什麼
 原因不同，訊息也不同：
