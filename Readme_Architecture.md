@@ -69,6 +69,7 @@ App 進入點與選單列、圖示產生。
 ## 打包
 `./build_app.sh` 以 `swiftc` 編譯並組出 `build/DiscordBot.app`（目前機器架構、macOS 14+、ad-hoc 簽章）。
 預設不內附瀏覽器，App 約 1 MB；`BUNDLE_BROWSERS=1 ./build_app.sh` 才會把 `browsers/` 一起內附（約多 500 MB，免首次下載）。
+編譯成功後以 `ditto` 壓成 `DiscordBot.zip`，用 `gh release upload --clobber` 覆蓋 GitHub Release `release-darwin-arm64` 的同名檔案，上傳成功後刪除本地 zip（指令見 `CLAUDE.md`）。
 
 ## 搬家需求
 目標機需有 Python 3.11 以上、登入同一個 iCloud、對 App 執行 `xattr -cr` 解除 Gatekeeper；CPU 架構不同需重新打包；連結截圖另需 Xcode 與 iPad 模擬器。

@@ -26,6 +26,11 @@ Discord 機器人（AI 摘要、截圖、天氣預報），包成 macOS 選單�
 
 - 說明有沒有需要重新編譯哪個程式、需不需要重新開
 - 把有修改到的程式重新編譯，確認沒有發生錯誤。如果遇到該程序正在使用，則強制停止它然後再重新編譯
+- App 編譯成功後，打包並覆蓋 GitHub Release（`release-darwin-arm64`）的 `DiscordBot.zip`，確認上傳成功後刪除本地 zip：
+  ```bash
+  ditto -c -k --keepParent build/DiscordBot.app build/DiscordBot.zip
+  gh release upload release-darwin-arm64 build/DiscordBot.zip --clobber --repo iambjlu/discord-ai-conclude-bot && rm build/DiscordBot.zip
+  ```
 - 如果是參考md進行的任務，請在最後回頭檢視各項任務是否皆已確實完成或是有無新的任務(如有要求做完打✅，則先重新讀取有無新內容再打✅)
 
 以上全部無誤才算完成
