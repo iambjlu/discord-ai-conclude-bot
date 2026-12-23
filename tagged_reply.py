@@ -68,6 +68,7 @@ def release_memory():
 import aiohttp
 import base64
 import mimetypes
+from types import SimpleNamespace
 
 def _env_model_list(name):
     """讀取 .env / 環境變數的模型清單，格式如 NAME="a","b" 或 NAME=a,b；未設定或為空則回傳 None
@@ -104,27 +105,57 @@ def decode_text(data):
 
 
 def build_file_part(filename, data):
-    """OpenAI Chat Completions 的檔案輸入格式（官方規格只保證 PDF，其他類型由服務自行處理）"""
+    """OpenAI Responses API 的檔案輸入格式 (input_file)，不限類型"""
     mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    return {"type": "file", "file": {"filename": filename,
-            "file_data": f"data:{mime};base64," + base64.b64encode(data).decode("ascii")}}
+    return {"type": "input_file", "filename": filename,
+            "file_data": f"data:{mime};base64," + base64.b64encode(data).decode("ascii")}
 
 
-async def create_with_file_fallback(client, content_parts, files, max_chars, **kwargs):
-    """送出訊息並原樣附上檔案 files=[(檔名, bytes)]。服務不接受檔案時不附檔重試一次：純文字檔改放進提示詞，其餘請模型不要猜。
-    回傳 (response, 已讀取的檔名, 未讀取的檔名)"""
+def to_responses_part(part):
+    """Chat Completions 的文字／圖片格式 → Responses API 格式"""
+    if part["type"] == "image_url":
+        img = part["image_url"]
+        return {"type": "input_image", "image_url": img["url"], "detail": img.get("detail", "auto")}
+    return {"type": "input_text", "text": part["text"]}
+
+
+def from_responses(r):
+    """把 Responses API 的結果包成 Chat Completions 的樣子，讓後面的程式共用"""
+    if r.error:
+        raise RuntimeError(f"{r.error.code}: {r.error.message}")
+    usage = r.usage and SimpleNamespace(prompt_tokens=r.usage.input_tokens, completion_tokens=r.usage.output_tokens,
+                                        total_tokens=r.usage.total_tokens)
+    message = SimpleNamespace(role="assistant", content=r.output_text)
+    return SimpleNamespace(model=r.model, usage=usage, choices=[SimpleNamespace(message=message, finish_reason=r.status)])
+
+
+async def create_with_file_fallback(client, content_parts, files, max_chars, *, model, max_tokens, temperature):
+    """送出訊息並附上檔案 files=[(檔名, bytes)]，服務不支援時依序退回：
+    Responses API 的 input_file → Chat Completions 的 file → 不附檔（純文字檔放進提示詞，其餘請模型不要猜）。
+    沒有檔案時直接用 Chat Completions。回傳 (response, 已讀取的檔名, 未讀取的檔名)"""
     async def send(parts):
-        content = parts[0]["text"] if len(parts) == 1 else parts     # 沒有附圖附檔時維持純文字格式
-        return await client.chat.completions.create(messages=[{"role": "user", "content": content}], **kwargs)
+        content = parts[0]["text"] if len(parts) == 1 else parts     # 沒有附圖時維持純文字格式
+        return await client.chat.completions.create(model=model, messages=[{"role": "user", "content": content}],
+                                                    max_tokens=max_tokens, temperature=temperature)
     if not files:
         return await send(content_parts), [], []
-    try:
-        response = await send(content_parts + [build_file_part(n, d) for n, d in files])
-        return response, [n for n, _ in files], []
-    except openai.APIStatusError as e:
-        if e.status_code not in (400, 413, 415, 422, 500, 501):
-            raise
-        print(f"   ⚠️ 本地模型服務不接受檔案，改為不附檔重試: {e}")
+    file_parts = [build_file_part(n, d) for n, d in files]
+
+    async def via_responses():
+        content = [to_responses_part(x) for x in content_parts] + file_parts
+        return from_responses(await client.responses.create(
+            model=model, input=[{"role": "user", "content": content}], max_output_tokens=max_tokens, temperature=temperature))
+
+    async def via_chat():
+        return await send(content_parts + [{"type": "file", "file": {k: f[k] for k in ("filename", "file_data")}} for f in file_parts])
+
+    for label, attempt in (("Responses API input_file", via_responses), ("Chat Completions file", via_chat)):
+        try:
+            return await attempt(), [n for n, _ in files], []
+        except openai.APIStatusError as e:
+            if e.status_code not in (400, 404, 405, 413, 415, 422, 500, 501):
+                raise
+            print(f"   ⚠️ 本地模型服務不接受檔案（{label}），改用下一種方式: {e}")
     text, read, unread = content_parts[0]["text"], [], []
     for name, data in files:
         content = decode_text(data)

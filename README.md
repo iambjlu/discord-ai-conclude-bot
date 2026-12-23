@@ -277,9 +277,9 @@ TAGGED_SMART_MODEL_LIST=gemini-2.5-flash,gemini-3.5-flash-lite
 
 #### 讀取檔案
 `LOCAL_AI_FILE_SUPPORT=true`（預設）時，標注 bot 並附上檔案，或回覆一則有檔案的訊息，檔案就會傳給本地模型：
-*   **不限類型**：PDF、Word、Excel、md、程式碼、壓縮檔等都原樣以 OpenAI 相容 API 的檔案格式傳送，讀不讀得懂取決於服務與模型。
+*   **不限類型**：PDF、Word、Excel、md、程式碼、壓縮檔等都原樣以 OpenAI Responses API（`/v1/responses`）的 `input_file` 傳送；服務沒有這個 API 時改用 `/v1/chat/completions` 的 `file` 格式。讀不讀得懂取決於服務與模型。沒有附檔的訊息仍用 `/v1/chat/completions`。
 *   單檔上限 10 MB，同一則訊息合計 20 MB；可以同時附上圖片和檔案。
-*   服務拒收時會自動不附檔重試，純文字檔改放進提示詞，其餘在回覆結尾註明未讀取。
+*   兩種格式都被拒收時會自動不附檔重試，純文字檔改放進提示詞，其餘在回覆結尾註明未讀取。
 *   服務不相容（報錯，或忽略檔案、答非所問）時請設成 `false`：不再傳送檔案，只讀取 txt／html 的文字內容。讀圖不受影響，由 `LOCAL_AI_IMAGE_SUPPORT` 另外控制。
 
 #### 無法使用時會看到什麼
