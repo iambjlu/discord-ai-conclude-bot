@@ -19,6 +19,8 @@ final class BotRunner: ObservableObject, Identifiable {
 
     @Published private(set) var state: State = .stopped
     @Published private(set) var logs: [String] = []
+    /// 開頭累計已移除幾行（日誌頁用來只更新有變動的部分）
+    private(set) var droppedLines = 0
     @Published private(set) var lastStart: Date?
     /// 常駐 bot 是否已登入 Discord（偵測 "Bot 已登入" 這行日誌）；啟動中為 false
     @Published private(set) var isReady = false
@@ -84,12 +86,17 @@ final class BotRunner: ObservableObject, Identifiable {
         if p.isRunning { kill(p.processIdentifier, SIGKILL) }
     }
 
-    func clearLogs() { logs.removeAll() }
+    func clearLogs() { dropFirst(logs.count) }
+
+    private func dropFirst(_ n: Int) {
+        droppedLines += n
+        logs.removeFirst(n)
+    }
 
     /// 上限調小時立刻裁掉多的
     func trimLogs() {
         let limit = BotRunner.maxLines
-        if logs.count > limit { logs.removeFirst(logs.count - limit) }
+        if logs.count > limit { dropFirst(logs.count - limit) }
     }
 
     // MARK: - 內部
@@ -183,7 +190,7 @@ final class BotRunner: ObservableObject, Identifiable {
         let limit = BotRunner.maxLines
         if limit > 0 {
             logs.append(line)
-            if logs.count > limit { logs.removeFirst(logs.count - limit) }
+            if logs.count > limit { dropFirst(logs.count - limit) }
         }
         writeToFile(line)
     }

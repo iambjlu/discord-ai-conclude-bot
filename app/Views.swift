@@ -201,6 +201,7 @@ struct LogTab: View {
                 Picker("", selection: $which) { Text("標注回覆").tag(0); Text("排程任務").tag(1) }
                     .pickerStyle(.segmented).frame(width: 220).labelsHidden()
                 Spacer()
+                Button("複製全部") { copyAll() }.disabled(runner.logs.isEmpty)
                 Button("清除") { runner.clearLogs() }
                 Button("在 Finder 顯示日誌檔") { NSWorkspace.shared.open(BotRunner.logDir) }
                     .disabled(!FileManager.default.fileExists(atPath: BotRunner.logDir.path))
@@ -208,25 +209,14 @@ struct LogTab: View {
             if model.logMaxLines == 0 {
                 Text("目前設定為不保留日誌，可在「狀態」分頁的設定調整。").font(.caption).foregroundStyle(.secondary)
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // 一行一個 Text 並用 LazyVStack：只排版看得到的行（原本把全部接成單一 Text，開頁會卡）
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(runner.logs.enumerated()), id: \.offset) { _, line in
-                            Text(line.count > 2000 ? String(line.prefix(2000)) + "…" : line)
-                                .font(.system(size: 11, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(8)
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .background(Color(nsColor: .textBackgroundColor))
+            LogTextView(source: runner.id, lines: runner.logs, dropped: runner.droppedLines)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .onChange(of: runner.logs.count) { _, _ in proxy.scrollTo("end") }
-            }
         }
+    }
+
+    private func copyAll() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(runner.logs.joined(separator: "\n"), forType: .string)
     }
 }
 
