@@ -72,7 +72,7 @@ struct MenuIcon: View {
     }
 
     var body: some View {
-        Image(systemName: symbol)
+        icon
             .task {
                 guard !handled else { return }
                 handled = true
@@ -85,6 +85,26 @@ struct MenuIcon: View {
                     NSApp.activate(ignoringOtherApps: true)
                 }
             }
+    }
+
+    /// 舊版 macOS（例如 15）沒有某些 SF Symbol，直接用 systemName 會變成空白但仍可點按；
+    /// 系統沒有時改用 App 內附的同名圖檔（Resources/icons），再沒有就退回 text.bubble.fill
+    private var icon: Image {
+        if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil { return Image(systemName: symbol) }
+        if let img = Self.bundledIcon(symbol) { return Image(nsImage: img) }
+        return Image(systemName: "text.bubble.fill")
+    }
+
+    private static var iconCache: [String: NSImage] = [:]
+    private static func bundledIcon(_ name: String) -> NSImage? {
+        if let c = iconCache[name] { return c }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "icons"),
+              let img = NSImage(contentsOf: url), let rep = img.representations.first, rep.pixelsHigh > 0 else { return nil }
+        let height: CGFloat = 18
+        img.size = NSSize(width: height * CGFloat(rep.pixelsWide) / CGFloat(rep.pixelsHigh), height: height)
+        img.isTemplate = true       // 跟著選單列深淺色變色
+        iconCache[name] = img
+        return img
     }
 
     /// 狀態列圖示（由高到低判斷）：工作中 > 啟動中 > 排程×標注 的四種組合

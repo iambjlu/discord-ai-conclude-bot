@@ -56,5 +56,6 @@ enum EnvStore {
     LOCAL_AI_KEYWORD=
     CLOUD_AI_KEYWORD=
     SMART_AI_KEYWORD=
+    server_retry_without_these_keyword=
     """
 }

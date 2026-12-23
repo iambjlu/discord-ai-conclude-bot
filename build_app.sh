@@ -40,6 +40,9 @@ if [ ! -f "$ICON" ] || [ app/make_icon.swift -nt "$ICON" ]; then
 fi
 [ -f "$ICON" ] && cp "$ICON" "$OUT/Contents/Resources/AppIcon.icns"
 
+# 系統缺少的 SF Symbol 用的替代圖檔（狀態列圖示）
+rsync -a app/icons "$OUT/Contents/Resources/"
+
 cat > "$OUT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

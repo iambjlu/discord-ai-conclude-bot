@@ -16,6 +16,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 登入 Discord，依 `get_settings()` 的各 `*_MODE`／`*_SCHEDULE_MODULO` 執行各項任務後結束。
 - 主要函數：`run_ai_summary()`（抓頻道最近 X 小時訊息，Gemini 摘要）、`run_daily_quote()`（統計昨天最多反應的訊息並渲染金句圖）、`run_daily_ai_summary()`（每日摘要彙整）、`run_link_screenshot()`（抓頻道中的 URL，用 iPad 模擬器截圖）、`run_weather_forecast()`（抓 CWA 天氣資料，生成各地區天氣卡）、`generate_choice_solver()`（選擇困難建議）、`generate_minesweeper()`（踩地雷小遊戲）。
 - 排程設定（`get_settings`）：`AI_SUMMARY_SCHEDULE_MODULO`（AI 摘要間隔，預設每 4 小時）；`DAILY_QUOTE_MODE`、`LINK_SCREENSHOT_MODE`、`WEATHER_MODE`、`AI_SUMMARY_MODE`（0 關閉、1 排程、2 強制）。
+- 摘要必要關鍵字：`server_retry_without_these_keyword="提及的規劃","結論"`（預設不設定＝關閉），由 `_env_keyword_list()` 讀取；python-dotenv 會略過 `"a","b"` 寫法，所以環境變數沒有時直接讀 `BOT_ENV_FILE`（App）或專案的 `.env`，彎引號也接受。`run_ai_summary`／`run_daily_ai_summary` 的輸出（含 `try_local_summary()`）經 `missing_keywords()` 檢查，缺少任何一個就視為失敗，依序換下一個模型（本地 → Gemini 清單）；全部不合格時照「所有模型失敗」處理，不發送該摘要。
 - Playwright 瀏覽器路徑：`os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", <專案>/browsers)`，避免被系統 cache 清理；安裝命令 `PLAYWRIGHT_BROWSERS_PATH=browsers python -m playwright install chromium`。
 - 連結截圖需要 macOS + Xcode（iOS 模擬器），用 `xcrun simctl` 的 iPad 模擬器截圖；截圖暫存檔寫入系統暫存資料夾（`tempfile.gettempdir()`，檔名含 pid 避免衝突），送出後立即刪除，不會寫進 App 內部。
 
@@ -26,6 +27,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 
 ### `tagged_reply.py`（對話機器人）
 常駐，監聽 @Bot 提及並回覆；不寫暫存檔。本地模型（OpenAI 相容服務）由 `LOCAL_AI_ENABLED`（預設 true，設 false 即停用）與 `LOCAL_AI_SERVER`／`LOCAL_AI_MODEL`／`LOCAL_AI_API_KEY` 控制；另有 `LOCAL_CHAT_PREFERRED`（預設 false；true 時 `tagged_reply.py` 未加關鍵字的訊息預設走本地模型，`/聰明模型` 仍走聰明模型，`/雲端模型` 或 `CLOUD_AI_KEYWORD` 簡易關鍵字強制走一般雲端模型）、`LOCAL_SUMMARY_PREFERRED`（預設 false；true 時 `server.py` 的 `run_ai_summary`／`run_daily_ai_summary` 經 `try_local_summary()` 先用本地模型總結，失敗退回 Gemini，頁尾由 `summary_footer()` 依實際模型產生）`LOCAL_AI_SEARCH`（預設 false；true 時本地模型的提示詞把「時效性資訊不回答」改為可搜尋後回答，頁尾不再註明不參考網路資料，雲端模型不變）與 `LOCAL_AI_KEYWORD`／`CLOUD_AI_KEYWORD`／`SMART_AI_KEYWORD`（本地、一般雲端、雲端聰明模型的簡易關鍵字如 `/local`、`/cloud`、`/smart`，分別與 `/本地模型`、`/雲端模型`、`/聰明模型` 並存；回覆頁尾由 `build_mode_hint()` 每種模型各佔一行列出用法（🏡 本地、☁️ 一般雲端、💡 聰明），預設模式不需關鍵字故不列出，無內容時整段省略）；以上優先選項都需本地模型已啟用才生效，否則維持原本方案；停用或任一必要欄位為空時不建立連線，使用 `/本地模型` 關鍵字時，`local_ai_unavailable_reason()` 會分開回報原因：已停用、未設定、初始化失敗（含錯誤內容）；連線逾時等呼叫時的錯誤則由原本的「模型發生錯誤」訊息回報。
+- 本地模型讀檔：標注訊息（或被回覆的訊息）的附件，文字類檔案（`is_text_file()`：程式碼、csv、json、md 等）讀出內容放進提示詞；PDF 由 `build_file_part()` 轉成 OpenAI Chat Completions 的 `file` 格式（規格只支援 PDF）傳送。`create_with_file_fallback()` 在服務回 400／415／422／500／501 時改為不附檔重試一次，並提示模型不要猜測內容。PDF 可用 `LOCAL_AI_FILE_SUPPORT`（預設 true）關閉；單檔上限 `LOCAL_FILE_MAX_BYTES`（10 MB）。回覆頁尾列出已附上與未讀取的檔案。訊息同時含圖片時走圖片辨識流程，不讀檔案。雲端模型仍只讀 txt／html。
 - 待命時省記憶體：`google.genai`、`openai` 以 `_LazyModule` 延遲載入，`genai_client`／`local_ai_client` 為第一次使用才建立的 property；Discord 連線設定 `max_messages=100`、`member_cache_flags=none()`、`chunk_guilds_at_startup=False`（程式只用訊息附帶的 member 資料取暱稱）；`setup_hook` 啟動背景任務：處理過被提及的訊息後安靜 60 秒才呼叫一次 `release_memory()`（`gc.collect()` ＋ `malloc_zone_pressure_relief`），完全閒置時沒有任何定時喚醒（省電）。
 
 ### 其他
@@ -39,7 +41,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 - 「把日誌寫入硬碟」開啟（UserDefaults `logToDisk`）時才寫入 `~/Library/Logs/DiscordAIConcludeBot/<id>.log`：檔案持續開著寫入、以位元組計數判斷超過 5 MB 輪替；關閉時不建立資料夾也不開檔。
 
 ### 狀態列圖示（`DiscordBotApp.swift` 的 `MenuIcon`）
-依序判斷：排程任務執行中或標注回覆正在處理訊息 → `text.bubble.badge.sparkles.fill`；標注回覆啟動中（尚未登入）或等待重啟 → `ellipsis.bubble.fill`；其餘依「是否啟用排程 × 標注回覆是否在跑」分為 `text.bubble.badge.clock.fill`／`text.bubble.badge.clock`／`text.bubble.fill`／`text.bubble`。圖示說明與圖片見 `README.md`（圖檔在 `docs/icons/`）。
+依序判斷：排程任務執行中或標注回覆正在處理訊息 → `text.bubble.badge.sparkles.fill`；標注回覆啟動中（尚未登入）或等待重啟 → `ellipsis.bubble.fill`；其餘依「是否啟用排程 × 標注回覆是否在跑」分為 `text.bubble.badge.clock.fill`／`text.bubble.badge.clock`／`text.bubble.fill`／`text.bubble`。舊版 macOS（如 15）沒有 `text.bubble.badge.sparkles.fill`，直接使用會變成空白但仍可點按，因此 `MenuIcon.icon` 先檢查系統有無該符號，沒有就用 `app/icons/` 的同名模板圖檔（打包到 `Resources/icons`），再沒有則用 `text.bubble.fill`。圖示說明與圖片見 `README.md`（圖檔在 `docs/icons/`）。
 「已登入」由 `BotRunner` 偵測日誌行 `Bot 已登入` 得知（`isReady`）；「正在處理訊息」由 `tagged_reply.py` 的 `on_message` 包裝層在處理被提及的訊息前後印出 `[bot-state] busy`／`[bot-state] idle`（`isBusy`），`BotRunner` 解析後不放進日誌。
 
 ### `AppModel.swift`

@@ -121,6 +121,33 @@ def _env_model_list(name):
     items = [m.strip() for m in items if m.strip()]
     return items or None
 
+def _env_keyword_list(name):
+    """讀取必要關鍵字清單，格式如 name="a","b" 或 name=a,b；未設定或為空回傳空清單 (功能關閉)。
+    python-dotenv 會略過 "a","b" 這種寫法，所以環境變數沒有時直接讀設定檔 (App 的 bot.env 或專案的 .env)"""
+    raw = os.getenv(name)
+    if raw is None:
+        for path in (os.getenv("BOT_ENV_FILE"), Path(__file__).parent / ".env"):
+            if not path or not Path(path).is_file():
+                continue
+            try:
+                for line in Path(path).read_text(encoding="utf-8").splitlines():
+                    m = re.match(rf"\s*(?:export\s+)?{re.escape(name)}\s*=(.*)", line)
+                    if m:
+                        raw = m.group(1)
+            except Exception as e:
+                print(f"⚠️ 讀取設定檔的 {name} 失敗: {e}")
+            if raw is not None:
+                break
+    raw = re.sub("[“”]", '"', raw or "")   # macOS 可能把引號自動換成彎引號
+    items = re.findall(r'"([^"]*)"', raw) if '"' in raw else raw.split(",")
+    return [k.strip() for k in items if k.strip()]
+
+
+def missing_keywords(text, settings):
+    """回傳摘要缺少的必要關鍵字；功能未開啟時一律回傳空清單"""
+    return [k for k in settings.get("SUMMARY_REQUIRED_KEYWORDS", []) if k not in text]
+
+
 def get_settings():
     """回傳使用者偏好的設定參數"""
     settings = {
@@ -194,6 +221,11 @@ def get_settings():
     if env_models:
         settings["GEMINI_MODEL_PRIORITY_LIST"] = env_models
         print(f"ℹ️ 使用 .env 的 SERVER_MODEL_LIST: {env_models}")
+
+    # 摘要必要關鍵字：缺少任何一個就視為失敗，改用備援模型重試 (未設定 = 關閉)
+    settings["SUMMARY_REQUIRED_KEYWORDS"] = _env_keyword_list("server_retry_without_these_keyword")
+    if settings["SUMMARY_REQUIRED_KEYWORDS"]:
+        print(f"ℹ️ 摘要必須包含關鍵字，否則換模型重試: {settings['SUMMARY_REQUIRED_KEYWORDS']}")
 
     # Cloud Run Job 環境強制覆寫
     if os.getenv('CLOUD_RUN_JOB'):
@@ -562,9 +594,9 @@ async def send_split_message(channel, text):
     if buffer:
         await channel.send(buffer)
 
-def try_local_summary(prompt, secrets):
+def try_local_summary(prompt, secrets, settings):
     """優先使用本地模型總結 (LOCAL_SUMMARY_PREFERRED=true 且本地模型已啟用)。
-    成功回傳 (文字, 模型名稱)；未啟用、未優先或失敗回傳 (None, None)，由呼叫端退回 Gemini"""
+    成功回傳 (文字, 模型名稱)；未啟用、未優先、失敗或缺少必要關鍵字回傳 (None, None)，由呼叫端退回 Gemini"""
     if not secrets.get('LOCAL_SUMMARY_PREFERRED'):
         return None, None
     server, model = secrets.get('LOCAL_AI_SERVER'), secrets.get('LOCAL_AI_MODEL')
@@ -580,6 +612,10 @@ def try_local_summary(prompt, secrets):
             messages=[{"role": "user", "content": prompt}],
         )
         text = (response.choices[0].message.content or "").strip() if response.choices else ""
+        missing = missing_keywords(text, settings)
+        if text and missing:
+            print(f"   ⚠️ 本地模型 {model} 的摘要缺少關鍵字 {missing}，視為失敗，退回 Gemini")
+            return None, None
         if text:
             print(f"   ✅ 本地模型 {model} 成功回應")
             return text, model
@@ -799,7 +835,7 @@ async def run_ai_summary(client, settings, secrets):
 
                         prompt = f"請用繁體中文總結以下聊天內容\n{settings['GEMINI_SUMMARY_FORMAT']}\n\n{final_messages_str}"
                         print(final_messages_str)
-                        generated_text, used_model_name = try_local_summary(prompt, secrets)
+                        generated_text, used_model_name = try_local_summary(prompt, secrets, settings)
                         if generated_text:
                             param_model_list = []   # 本地模型已成功，不需再呼叫 Gemini
 
@@ -816,6 +852,10 @@ async def run_ai_summary(client, settings, secrets):
                                             thinking_config=build_thinking_config(model_name, settings["THINKING_LEVEL"])
                                         )
                                     )
+                                    missing = missing_keywords(response.text or "", settings)
+                                    if response.text and missing:
+                                        print(f"   ⚠️ 模型 {model_name} 的摘要缺少關鍵字 {missing}，視為失敗，嘗試下一個模型")
+                                        continue
                                     if response.text:
                                         generated_text = response.text
                                         used_model_name = model_name
@@ -1167,7 +1207,7 @@ async def run_daily_ai_summary(client, settings, secrets):
 
 {combined_text}"""
 
-            generated_text, used_model_name = try_local_summary(prompt, secrets)
+            generated_text, used_model_name = try_local_summary(prompt, secrets, settings)
             if generated_text:
                 param_model_list = []   # 本地模型已成功，不需再呼叫 Gemini
             elif gemini_key:
@@ -1184,6 +1224,10 @@ async def run_daily_ai_summary(client, settings, secrets):
                             thinking_config=build_thinking_config(model_name, settings["THINKING_LEVEL"])
                         )
                     )
+                    missing = missing_keywords(response.text or "", settings)
+                    if response.text and missing:
+                        print(f"   ⚠️ 模型 {model_name} 的摘要缺少關鍵字 {missing}，視為失敗，嘗試下一個模型")
+                        continue
                     if response.text:
                         generated_text = response.text
                         used_model_name = model_name
