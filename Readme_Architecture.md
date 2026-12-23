@@ -32,7 +32,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 - 待命時省記憶體：`google.genai`、`openai` 以 `_LazyModule` 延遲載入，`genai_client`／`local_ai_client` 為第一次使用才建立的 property；Discord 連線設定 `max_messages=100`、`member_cache_flags=none()`、`chunk_guilds_at_startup=False`（程式只用訊息附帶的 member 資料取暱稱）；`setup_hook` 啟動背景任務：處理過被提及的訊息後安靜 60 秒才呼叫一次 `release_memory()`（`gc.collect()` ＋ `malloc_zone_pressure_relief`），完全閒置時沒有任何定時喚醒（省電）。
 
 ### 其他
-`hello_msg.py`（系統資訊推播）、`get_message.py`、`tcc.py`、`sender/`、`split_long_image/`、`image_reg/`。
+`hello_msg.py`（系統資訊推播，分段發送時每一段開頭都有截止符號 `-# 🤖`，`tagged_reply.py` 讀歷史訊息、回覆前後文與圖片辨識背景時，符號之後的內容一律不讀）、`get_message.py`、`tcc.py`、`sender/`、`split_long_image/`、`image_reg/`。
 
 ## Swift App（`app/`）
 

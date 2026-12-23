@@ -757,7 +757,8 @@ class TaggedResponseBot(discord.Client):
 
                                 h_author = h_msg.author.display_name[:self.settings.get("AUTHOR_NAME_LIMIT", 4)]
                                 h_time = h_msg.created_at.astimezone(self.settings.get("TZ", timezone(timedelta(hours=8)))).strftime(time_fmt)
-                                h_content = h_msg.content.replace(self.ignore_after_token, "").strip()
+                                h_content = h_msg.content.split(self.ignore_after_token)[0].strip()   # 截止符號之後不讀
+                                if not h_content: continue
                                 
                                 # 簡單截斷
                                 if len(h_content) > 100: h_content = h_content[:100] + "..."
@@ -1007,7 +1008,8 @@ class TaggedResponseBot(discord.Client):
                                 h_time = h_msg.created_at.astimezone(self.settings.get("TZ")).strftime("%H:%M")
                                 h_author = h_msg.author.display_name
                                 h_time = h_msg.created_at.astimezone(self.settings.get("TZ")).strftime("%H:%M")
-                                h_content = h_msg.content.replace(self.ignore_after_token, "").strip()
+                                h_content = h_msg.content.split(self.ignore_after_token)[0].strip()   # 截止符號之後不讀
+                                if not h_content and not h_msg.attachments: continue
                                 
                                 if len(h_content) > msg_max_length_limit:
                                     h_content = h_content[:msg_max_length_limit] + "..."

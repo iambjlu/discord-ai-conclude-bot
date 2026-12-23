@@ -193,7 +193,7 @@ class HelloSender(discord.Client):
                 if i == 0:
                     text_to_send = f"-# 🤖\n## 嗨 我上線囉！\n 系統資訊：```text\n{chunk}\n```"
                 else:
-                    text_to_send = f"```text\n{chunk}\n```"
+                    text_to_send = f"-# 🤖\n```text\n{chunk}\n```"     # 每一段都要有截止符號，否則會被當成對話讀進去
                 await channel.send(text_to_send)
                 await asyncio.sleep(1) # 避免觸發 Rate Limit
                 
