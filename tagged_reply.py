@@ -681,8 +681,10 @@ class TaggedResponseBot(discord.Client):
                     print(f"   ⚠️ 無法讀取回覆的圖片訊息: {e}")
 
             # 本地模型且同時有其他檔案時，走下方聊天流程（圖片與檔案一起送），不走只看圖片的流程
-            has_local_files = is_local_model_mode and bool(local_files or read_file_names)
-            if (image_from_message or has_image_command) and not has_local_files:
+            has_local_files = is_local_model_mode and bool(local_files or read_file_names or unread_file_notes)
+            # 本地模型關閉讀圖 (LOCAL_AI_IMAGE_SUPPORT=false) 時不送圖片，改走聊天流程並在回覆結尾註明；與讀檔開關互不影響
+            local_image_off = is_local_model_mode and not self.local_image_support
+            if (image_from_message or has_image_command) and not has_local_files and not local_image_off:
                 print(f"📸 收到圖片辨識請求: {message.author} 在 #{message.channel}")
 
                 async with message.channel.typing():
