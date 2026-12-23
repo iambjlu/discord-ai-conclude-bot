@@ -32,5 +32,6 @@ Discord 機器人（AI 摘要、截圖、天氣預報），包成 macOS 選單�
   gh release upload release-darwin-arm64 build/DiscordBot.zip --clobber --repo iambjlu/discord-ai-conclude-bot && rm build/DiscordBot.zip
   ```
 - 如果是參考md進行的任務，請在最後回頭檢視各項任務是否皆已確實完成或是有無新的任務(如有要求做完打✅，則先重新讀取有無新內容再打✅)
+- 待辦事項全部完成並 commit 後，執行 `git push origin main` 推上 GitHub
 
 以上全部無誤才算完成
