@@ -16,6 +16,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 登入 Discord，依 `get_settings()` 的各 `*_MODE`／`*_SCHEDULE_MODULO` 執行各項任務後結束。
 - 主要函數：`run_ai_summary()`（抓頻道最近 X 小時訊息，Gemini 摘要）、`run_daily_quote()`（統計昨天最多反應的訊息並渲染金句圖）、`run_daily_ai_summary()`（每日摘要彙整）、`run_link_screenshot()`（抓頻道中的 URL，用 iPad 模擬器截圖）、`run_weather_forecast()`（抓 CWA 天氣資料，生成各地區天氣卡）、`generate_choice_solver()`（選擇困難建議）、`generate_minesweeper()`（踩地雷小遊戲）。
 - 排程設定（`get_settings`）：`AI_SUMMARY_SCHEDULE_MODULO`（AI 摘要間隔，預設每 4 小時）；`DAILY_QUOTE_MODE`、`LINK_SCREENSHOT_MODE`、`WEATHER_MODE`、`AI_SUMMARY_MODE`（0 關閉、1 排程、2 強制）。
+- 模型清單（`SERVER_MODEL_LIST`，以及 `tagged_reply.py` 的 `TAGGED_MODEL_LIST`／`TAGGED_SMART_MODEL_LIST`）要寫成 `a,b,c`，不加引號：python-dotenv 會略過 `"a","b"` 寫法，在 App 中會因此讀不到而改用程式內建清單。
 - 摘要必要關鍵字：`server_retry_without_these_keyword="提及的規劃","結論"`（預設不設定＝關閉），由 `_env_keyword_list()` 讀取；python-dotenv 會略過 `"a","b"` 寫法，所以環境變數沒有時直接讀 `BOT_ENV_FILE`（App）或專案的 `.env`，彎引號也接受。`run_ai_summary`／`run_daily_ai_summary` 的輸出（含 `try_local_summary()`）經 `missing_keywords()` 檢查，缺少任何一個就視為失敗，依序換下一個模型（本地 → Gemini 清單）；全部不合格時照「所有模型失敗」處理，不發送該摘要。
 - Playwright 瀏覽器路徑：`os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", <專案>/browsers)`，避免被系統 cache 清理；安裝命令 `PLAYWRIGHT_BROWSERS_PATH=browsers python -m playwright install chromium`。
 - 連結截圖需要 macOS + Xcode（iOS 模擬器），用 `xcrun simctl` 的 iPad 模擬器截圖；截圖暫存檔寫入系統暫存資料夾（`tempfile.gettempdir()`，檔名含 pid 避免衝突），送出後立即刪除，不會寫進 App 內部。

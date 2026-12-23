@@ -111,14 +111,14 @@ SMART_AI_KEYWORD=/smart
 # 摘要缺少任何一個關鍵字就視為失敗，換備援模型重試 (server.py，可選，預設不設定＝關閉)
 server_retry_without_these_keyword="提及的規劃","結論"
 
-# 覆蓋雲端模型清單 (可選，用逗號分隔、由左到右依序嘗試；未設定則使用程式內的預設值)
+# 覆蓋雲端模型清單 (可選，用逗號分隔、不要加引號與空格、由左到右依序嘗試；未設定則使用程式內的預設值)
 
 #server.py的模型
-SERVER_MODEL_LIST="gemini-4-hydrogen","gemini-3.8-flash","gemini-2.5-flash","gemini-3.5-flash-lite","gemma-4-31b-it"
+SERVER_MODEL_LIST=gemini-4-hydrogen,gemini-3.8-flash,gemini-2.5-flash,gemini-3.5-flash-lite,gemma-4-31b-it
 
 #tagged_reply.py的預設與聰明模型
-TAGGED_MODEL_LIST="gemma-4-31b-it","gemini-3.5-flash-lite"
-TAGGED_SMART_MODEL_LIST="gemini-2.5-flash","gemini-3.5-flash-lite"
+TAGGED_MODEL_LIST=gemma-4-31b-it,gemini-3.5-flash-lite
+TAGGED_SMART_MODEL_LIST=gemini-2.5-flash,gemini-3.5-flash-lite
 ```
 
 ---
