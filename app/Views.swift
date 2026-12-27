@@ -17,6 +17,15 @@ private func describeServer(_ s: BotRunner.State, scheduled: Bool) -> (text: Str
     return describe(s)
 }
 
+private func describe(_ p: PermissionStatus) -> (text: String, color: Color) {
+    switch p {
+    case .checking: return ("檢查中…", .secondary)
+    case .granted: return ("✅ 已允許", .green)
+    case .denied: return ("❌ 未允許", .red)
+    case .unknown: return ("無法確認", .orange)
+    }
+}
+
 private let timeFmt: DateFormatter = {
     let f = DateFormatter(); f.dateFormat = "M/d HH:mm"; return f
 }()
@@ -54,6 +63,7 @@ struct MenuContent: View {
                     Text(m.detail).foregroundStyle(.tertiary)
                 }.font(.caption).foregroundStyle(.secondary)
             }
+            if model.permissions.values.contains(.denied) { Text("有權限未允許，請開啟主視窗查看").font(.caption).foregroundStyle(.orange) }
             if model.envAvailability != .ready { Text(model.envMessage).font(.caption).foregroundStyle(.orange) }
             Divider()
             if tagged.isRunning {
@@ -115,6 +125,18 @@ struct StatusTab: View {
 
     var body: some View {
         Form {
+            Section("權限") {
+                ForEach(PermissionKind.allCases) { kind in
+                    let p = describe(model.permissions[kind] ?? .checking)
+                    LabeledContent(kind.title) {
+                        Text(p.text).foregroundStyle(p.color)
+                        Button("系統設定") { Permissions.openSettings(kind) }
+                    }
+                }
+                Button("重新檢查") { model.checkPermissions() }
+                Text("每次開啟 App 都會檢查。重新打包後若系統設定顯示已開啟、這裡卻未允許，請把開關關掉再打開。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("標注回覆（常駐）") {
                 LabeledContent("狀態") { let d = describe(tagged.state); Text(d.text).foregroundStyle(d.color) }
                 HStack {
@@ -146,12 +168,6 @@ struct StatusTab: View {
                     if server.isRunning { Button("中止") { model.stopServer() } }
                 }
                 Text("排程時間點為「小時是間隔倍數」；實際每項功能是否執行，仍由排程程式內的 *_SCHEDULE_MODULO 設定判斷。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("權限") {
-                Button("重新要求權限（iCloud、區域網路）") { model.requestPermissions(force: true) }
-                Button("開啟系統設定 › 區域網路") { Permissions.openLocalNetworkSettings() }
-                Text("第一次開啟、或重新打包後第一次開啟，App 會自動把權限要過一遍。連到區網的本地 AI 失敗時，請確認這裡有允許。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("App") {

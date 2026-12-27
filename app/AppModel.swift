@@ -48,6 +48,9 @@ final class AppModel: ObservableObject {
     @Published var loginItem: Bool = SMAppService.mainApp.status == .enabled
     @Published var loginItemError: String?
 
+    @Published var permissions: [PermissionKind: PermissionStatus] = [:]
+    private let localNetworkProbe = LocalNetworkProbe()
+
     // .env
     @Published var envText: String = ""
     @Published var envAvailability: EnvStore.Availability = .missing
@@ -130,8 +133,21 @@ final class AppModel: ObservableObject {
         return URL(string: s)
     }
 
-    func requestPermissions(force: Bool = false) {
-        Permissions.requestIfNeeded(force: force, localAIEndpoint: localAIEndpoint())
+    /// 把會用到的權限實際試一次，結果寫進 permissions（也記到日誌方便查）
+    func checkPermissions() {
+        for kind in PermissionKind.allCases { permissions[kind] = .checking }
+        localNetworkProbe.start(endpoint: localAIEndpoint()) { [weak self] in self?.setPermission(.localNetwork, $0) }
+        // 可能卡在系統詢問對話框，所以放到背景執行
+        Task {
+            let cloud = await Task.detached { Permissions.checkICloudDrive() }.value
+            setPermission(.iCloudDrive, cloud)
+            if cloud == .granted { refreshEnv() }
+        }
+    }
+
+    private func setPermission(_ kind: PermissionKind, _ status: PermissionStatus) {
+        permissions[kind] = status
+        NSLog("[permission] %@：%@", kind.title, String(describing: status))
     }
 
     // MARK: - 控制

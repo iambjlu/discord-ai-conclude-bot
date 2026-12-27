@@ -50,7 +50,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 兩個 `BotRunner` 的總管、排程計時（每 60 秒檢查，tolerance 20 秒讓系統合併喚醒以省電，每約 10 分鐘呼叫 `malloc_zone_pressure_relief` 釋放記憶體）、`bot.env` 讀寫、偏好設定（UserDefaults，含 `logToDisk`、`logMaxLines`、`browserChoice`）。`browserChoice`（auto／chrome／edge／brave／chromium）非 auto 時以 `BOT_BROWSER` 傳給 Python。
 
 ### `Views.swift`
-主視窗：最上方是標題「Discord AI Conclude Bot」，其下為狀態、設定（含渲染瀏覽器下拉選單、「把日誌寫入硬碟」開關）、日誌、設定檔分頁。選單列面板展開時顯示記憶體使用量；最上方是不可點的標題「Discord AI Conclude Bot」，其下是「開啟主視窗」，再依序為狀態列、標注回覆控制、立即執行排程任務、結束，點按任何按鈕後都會先收合彈窗（`closePanel()`）。設定檔分頁可「儲存並重新啟動標注回覆」（⌘S）或「只儲存」（⇧⌘S，`saveEnv(restart: false)`，標注回覆下次啟動、排程任務下次執行時才套用）。日誌分頁用 `LogTextView` 顯示，並有「複製全部」（複製完整內容）。
+主視窗：最上方是標題「Discord AI Conclude Bot」，其下為狀態（最上方為權限檢查結果）、設定（含渲染瀏覽器下拉選單、「把日誌寫入硬碟」開關）、日誌、設定檔分頁。選單列面板展開時顯示記憶體使用量；最上方是不可點的標題「Discord AI Conclude Bot」，其下是「開啟主視窗」，再依序為狀態列、標注回覆控制、立即執行排程任務、結束，點按任何按鈕後都會先收合彈窗（`closePanel()`）。設定檔分頁可「儲存並重新啟動標注回覆」（⌘S）或「只儲存」（⇧⌘S，`saveEnv(restart: false)`，標注回覆下次啟動、排程任務下次執行時才套用）。日誌分頁用 `LogTextView` 顯示，並有「複製全部」（複製完整內容）。
 
 ### `LogTextView.swift`
 日誌頁的文字區，包裝 `NSTextView`（TextKit 1、非連續排版），可跨行選取、⌘A／⌘C、⌘F 搜尋。`LogTextUpdater` 依 `BotRunner.droppedLines`（開頭累計移除行數）只增刪有變動的行，上千行也不會卡；停在底部且沒有選取文字時才自動捲到最新，往上看舊日誌時畫面停在原處；單行超過 2000 字在畫面上截斷。
@@ -59,7 +59,10 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 選單列展開時取樣一次（不即時更新）：用 `ps` 找出 App 的所有子行程，再以 `proc_pid_rusage` 的 `phys_footprint`（與活動監視器相同，不含與系統共用的部分）加總 App 本體與子行程（Python、瀏覽器）的記憶體，顯示在選單列面板。
 
 ### `Permissions.swift`
-第一次開啟、或重新打包後第一次開啟時（以執行檔大小＋修改時間作為指紋，存 UserDefaults `permissionsFingerprint`），主動把需要的系統權限要過一遍：讀一次 iCloud Drive 的設定資料夾，並以 Bonjour 瀏覽觸發「區域網路」權限，若 `bot.env` 有啟用的 `LOCAL_AI_SERVER` 也會實際連線一次。`Info.plist` 需有 `NSLocalNetworkUsageDescription` 與 `NSBonjourServices`（由 `build_app.sh` 寫入）。設定頁「權限」區可手動重新要求或開啟系統設定的區域網路頁。臨時簽章每次打包身分都會改變，macOS 會重新詢問權限，所以用指紋判斷是否需要再要一次。
+每次開啟 App 都由 `AppModel.checkPermissions()` 把會用到的權限實際試一次（macOS 沒有查詢區域網路的 API），尚未決定時系統會同時跳出詢問；結果顯示在主視窗「狀態」分頁最上方的「權限」區（可重新檢查、開啟系統設定對應頁面），有未允許的項目時選單列面板也會提示，結果另以 `NSLog` 記錄（`[permission]`）。
+- 區域網路：`LocalNetworkProbe` 用 `NetService` 廣播自己的 `_discordbot._tcp` 服務再用 `NWBrowser` 尋找，找到＝允許、收到 `PolicyDenied`＝未允許（之後按允許會自動轉為允許）、60 秒沒結果＝無法確認；`bot.env` 有啟用的 `LOCAL_AI_SERVER` 時也實際連線一次。
+- iCloud Drive：讀一次 `bot.env` 所在資料夾。
+`Info.plist` 需有 `NSLocalNetworkUsageDescription` 與 `NSBonjourServices`（含 `_discordbot._tcp`，由 `build_app.sh` 寫入）。臨時簽章每次打包身分都會改變，重新打包後權限需重新允許。
 
 ### `EnvStore.swift`
 `bot.env` 放在 iCloud Drive（`DiscordAIConcludeBot/bot.env`），換電腦登入 iCloud 即可讀到。

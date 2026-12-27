@@ -60,7 +60,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>連線到區域網路上的本地 AI 服務（例如 LM Studio、Ollama）。</string>
-  <key>NSBonjourServices</key><array><string>_http._tcp</string><string>_https._tcp</string></array>
+  <key>NSBonjourServices</key><array><string>_http._tcp</string><string>_https._tcp</string><string>_discordbot._tcp</string></array>
 </dict>
 </plist>
 PLIST
