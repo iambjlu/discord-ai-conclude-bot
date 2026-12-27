@@ -97,6 +97,8 @@ LOCAL_AI_IMAGE_SUPPORT=true
 LOCAL_AI_FILE_SUPPORT=true
 # 本地模型是否具備搜尋功能 (true/false，預設 false；雲端模型一律不能搜尋)
 LOCAL_AI_SEARCH=false
+LOCAL_AI_CLOUD_FALLBACK=false
+LOCAL_AI_TIMEOUT=120
 # 優先使用本地模型進行總結 (server.py，true/false，預設 false；本地模型失敗或未啟用時退回 Gemini)
 LOCAL_SUMMARY_PREFERRED=false
 # 優先使用本地模型聊天 (tagged_reply.py，true/false，預設 false；/聰明模型 仍走聰明模型，/雲端模型 強制走一般雲端模型)
@@ -239,6 +241,8 @@ TAGGED_SMART_MODEL_LIST=gemini-2.5-flash,gemini-3.5-flash-lite
 | `LOCAL_AI_IMAGE_SUPPORT` | 模型是否支援圖片輸入（預設 `true`）；不支援的模型請設為 `false` |
 | `LOCAL_AI_FILE_SUPPORT` | 是否允許把附件檔案（不限類型）傳給本地模型（預設 `true`）；服務不相容時設為 `false` |
 | `LOCAL_AI_SEARCH` | 本地模型是否具備搜尋功能（`true`/`false`，預設 `false`）；為 `true` 時，本地模型的提示詞不再寫「時效性資訊不回答」，改為允許搜尋後回答，回覆結尾也不再註明不參考網路資料。雲端模型一律不能搜尋，不受影響 |
+| `LOCAL_AI_CLOUD_FALLBACK` | 本地模型出錯、逾時或回應空白時，先顯示錯誤，再改用雲端模型回覆（`true`/`false`，預設 `false`；需有 `GEMINI_API_KEY`） |
+| `LOCAL_AI_TIMEOUT` | 本地模型單次回覆最久等待秒數，超過就中斷連線（預設 `120`） |
 | `LOCAL_CHAT_PREFERRED` | 優先使用本地模型聊天（`true`/`false`，預設 `false`，用於 `tagged_reply.py`）；為 `true` 時，標注 bot 且沒加關鍵字的訊息交給本地模型。`/聰明模型` 仍使用聰明模型（失敗照原本流程回退一般雲端模型）；要用一般雲端模型請加 `/雲端模型` 或 `CLOUD_AI_KEYWORD` 的簡易關鍵字。本地模型未啟用時此選項無效，維持原本的雲端方案 |
 | `LOCAL_SUMMARY_PREFERRED` | 優先使用本地模型進行總結（`true`/`false`，預設 `false`，用於 `server.py` 的時段摘要與每日總結）；本地模型失敗或未啟用時退回 Gemini |
 | `LOCAL_AI_KEYWORD` | 本地模型的簡易關鍵字，例如 `/local`；與 `/本地模型` 並存，兩者皆可觸發本地模型（預設不設定） |

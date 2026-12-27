@@ -271,6 +271,14 @@ def get_secrets():
     # 是否允許把附件檔案原樣傳給本地模型（服務不支援檔案格式時可設 false）
     secrets['LOCAL_AI_FILE_SUPPORT'] = os.getenv('LOCAL_AI_FILE_SUPPORT', 'true').lower() in ('true', '1', 'yes')
     secrets['LOCAL_AI_ENABLED'] = local_enabled
+    # 本地模型失敗時：顯示錯誤後改用雲端模型回覆
+    secrets['LOCAL_AI_CLOUD_FALLBACK'] = os.getenv('LOCAL_AI_CLOUD_FALLBACK', 'false').lower() in ('true', '1', 'yes')
+    # 本地模型單次回覆最久等幾秒，超過就中斷連線
+    try:
+        secrets['LOCAL_AI_TIMEOUT'] = float(os.getenv('LOCAL_AI_TIMEOUT', '') or 120)
+    except ValueError:
+        print("⚠️ 警告: LOCAL_AI_TIMEOUT 不是數字，使用 120 秒")
+        secrets['LOCAL_AI_TIMEOUT'] = 120.0
     # 優先使用本地模型聊天（未加任何關鍵字時預設走本地模型；本地模型未啟用則維持原本的雲端方案）
     secrets['LOCAL_CHAT_PREFERRED'] = os.getenv('LOCAL_CHAT_PREFERRED', 'false').lower() in ('true', '1', 'yes')
     # 本地模型／一般雲端模型的簡易關鍵字（例如 /local、/cloud），分別與 /本地模型、/雲端模型 並存
@@ -338,12 +346,30 @@ class TaggedResponseBot(discord.Client):
                 self._local_ai_client = openai.AsyncOpenAI(
                     base_url=self.secrets['LOCAL_AI_SERVER'],
                     api_key=self.secrets.get('LOCAL_AI_API_KEY') or None,
+                    max_retries=0,      # 預設會重試 2 次，失敗時會一直停在「正在輸入」
                 )
                 print(f"✅ Local AI Client 初始化成功 -> {self.secrets['LOCAL_AI_SERVER']} (模型: {self.secrets['LOCAL_AI_MODEL']})")
             except Exception as e:
                 self._local_ai_init_error = str(e)
                 print(f"❌ Local AI Client 初始化失敗: {e}")
         return self._local_ai_client
+
+    async def local_call(self, request):
+        """等本地模型回應；超過 LOCAL_AI_TIMEOUT 秒就取消請求（連線會一併中斷）"""
+        limit = self.secrets.get('LOCAL_AI_TIMEOUT', 120.0)
+        try:
+            return await asyncio.wait_for(request, limit)
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"本地模型超過 {limit:g} 秒沒有回應，已中斷連線") from None
+
+    def can_fall_back_to_cloud(self):
+        return bool(self.secrets.get('LOCAL_AI_CLOUD_FALLBACK') and self.genai_client)
+
+    async def report_local_failure(self, message, error):
+        """回退雲端模型前，先把本地模型的錯誤照常顯示出來"""
+        print("   ↪️ LOCAL_AI_CLOUD_FALLBACK=true，改用雲端模型")
+        await self.safe_reply(message, f"# ⚠️ 模型發生錯誤\n```json\n{str(error)[:1500]}\n```\n-# ↪️ 改用雲端模型回覆中…",
+                              allowed_mentions=discord.AllowedMentions.none())
 
     def local_ai_unavailable_reason(self):
         """本地模型不能用的原因，三種分開講：已停用／未設定／初始化失敗（連線錯誤是呼叫時才發生，另外由「模型發生錯誤」回報）"""
@@ -795,50 +821,62 @@ class TaggedResponseBot(discord.Client):
                         print(f"   🤖 使用模型辨識: {model_name} (Prompt: {prompt_text})")
 
                         if use_local:
-                            # === 使用本地模型 (OpenAI Compatible) ===
-                            # 判斷 mime
-                            mime_type = "image/jpeg"
-                            lower_url = target_image_url.lower()
-                            if ".png" in lower_url: mime_type = "image/png"
-                            elif ".webp" in lower_url: mime_type = "image/webp"
+                            try:
+                                # === 使用本地模型 (OpenAI Compatible) ===
+                                # 判斷 mime
+                                mime_type = "image/jpeg"
+                                lower_url = target_image_url.lower()
+                                if ".png" in lower_url: mime_type = "image/png"
+                                elif ".webp" in lower_url: mime_type = "image/webp"
 
-                            # 將圖片轉為 base64DataURL 格式 (OpenAI Compatible API 標準)
-                            async with aiohttp.ClientSession() as session:
-                                async with session.get(target_image_url) as img_resp:
-                                    img_bytes = await img_resp.read()
-                                    b64 = base64.b64encode(img_bytes).decode('utf-8')
-                                    data_url = f"data:{mime_type};base64,{b64}"
+                                # 將圖片轉為 base64DataURL 格式 (OpenAI Compatible API 標準)
+                                async with aiohttp.ClientSession() as session:
+                                    async with session.get(target_image_url) as img_resp:
+                                        img_bytes = await img_resp.read()
+                                        b64 = base64.b64encode(img_bytes).decode('utf-8')
+                                        data_url = f"data:{mime_type};base64,{b64}"
 
-                            content_parts: list[dict] = [{"type": "text", "text": prompt_text}]
-                            content_parts.append({"type": "image_url", "image_url": {"url": data_url, "detail": "high"}})
-                            api_messages = [{"role": "user", "content": content_parts}]
+                                content_parts: list[dict] = [{"type": "text", "text": prompt_text}]
+                                content_parts.append({"type": "image_url", "image_url": {"url": data_url, "detail": "high"}})
+                                api_messages = [{"role": "user", "content": content_parts}]
 
-                            response = await self.local_ai_client.chat.completions.create(
-                                model=model_name,
-                                messages=api_messages,
-                                max_tokens=8192,
-                                temperature=0.2,
-                            )
+                                response = await self.local_call(self.local_ai_client.chat.completions.create(
+                                    model=model_name,
+                                    messages=api_messages,
+                                    max_tokens=8192,
+                                    temperature=0.2,
+                                ))
 
-                            if response.choices and response.choices[0].message.content:
-                                reply_content = response.choices[0].message.content
-                                used_model = model_name
-                            else:
-                                reply_content = "🤖 模型看完了圖片，但沒有回傳任何文字描述。"
-                                used_model = model_name
+                                if response.choices and response.choices[0].message.content:
+                                    reply_content = response.choices[0].message.content
+                                    used_model = model_name
+                                elif self.can_fall_back_to_cloud():
+                                    raise RuntimeError("本地模型未產生有效回應")
+                                else:
+                                    reply_content = "🤖 模型看完了圖片，但沒有回傳任何文字描述。"
+                                    used_model = model_name
 
-                            footer_model_text = f"> -# 🤖 圖片辨識由本地模型「{model_name}」驅動。{self.build_mode_hint('local')}"
+                                footer_model_text = f"> -# 🤖 圖片辨識由本地模型「{model_name}」驅動。{self.build_mode_hint('local')}"
 
-                            footer = (
-                                f"\n"
-                                f"{footer_model_text}\n"
-                                f"> -# 💬 使用多模態模型時，回應內容只參考發出指令的該則訊息(和回覆)，以及少量對話歷史({history_limit}則)\n"
-                                f"> -# 🤓 AI 內容僅供參考，不代表本社群立場，敬請核實。\n"
-                                f"> -# 🖼️ 標注+附圖自動辨識；回覆圖片需加「`/辨識圖片`」"
-                            )
-                            await self.safe_reply(message, reply_content + footer, allowed_mentions=discord.AllowedMentions.none())
-                            print("   ✅ 本地模型圖片辨識完成並回覆")
-                        else:
+                                footer = (
+                                    f"\n"
+                                    f"{footer_model_text}\n"
+                                    f"> -# 💬 使用多模態模型時，回應內容只參考發出指令的該則訊息(和回覆)，以及少量對話歷史({history_limit}則)\n"
+                                    f"> -# 🤓 AI 內容僅供參考，不代表本社群立場，敬請核實。\n"
+                                    f"> -# 🖼️ 標注+附圖自動辨識；回覆圖片需加「`/辨識圖片`」"
+                                )
+                                await self.safe_reply(message, reply_content + footer, allowed_mentions=discord.AllowedMentions.none())
+                                print("   ✅ 本地模型圖片辨識完成並回覆")
+                            except Exception as local_e:
+                                if not self.can_fall_back_to_cloud():
+                                    raise
+                                print(f"   ⚠️ 本地模型圖片辨識失敗: {local_e}")
+                                await self.report_local_failure(message, local_e)
+                                use_local = False
+                                image_model_list = list(self.settings.get("SMARTER_MODEL_PRIORITY_LIST" if is_smarter_mode else "MODEL_PRIORITY_LIST", ["gemini-3.5-flash-lite"]))
+                                model_name = image_model_list[0]
+
+                        if not use_local:
                             # === 使用雲端 Gemini 模型 ===
                             # image_reg.py 參考用法: types.Part.from_uri(file_uri=url, mime_type=...)
                             # 簡單判斷 mime (雖 Discord url 通常有 .jpg/.png，但 API 其實蠻寬容，用 image/jpeg 或是 auto detect 通常也可)
@@ -1269,13 +1307,13 @@ class TaggedResponseBot(discord.Client):
                                 # 純文字模式
                                 content_parts = [{"type": "text", "text": prompt_text}]
 
-                            response, files_read, files_unread = await create_with_file_fallback(
+                            response, files_read, files_unread = await self.local_call(create_with_file_fallback(
                                 self.local_ai_client, content_parts, local_files,
                                 self.settings.get("TXT_ATTACHMENT_MAX_CHARS", 20000),
                                 model=model_name,
                                 max_tokens=iter_token_limit,
                                 temperature=iter_temperature,
-                            )
+                            ))
 
                             read_file_names.extend(files_read)
                             unread_file_notes.extend(f"{n}（本地模型服務不接受此檔案）" for n in files_unread)
@@ -1309,8 +1347,26 @@ class TaggedResponseBot(discord.Client):
                         except Exception as e:
                             print(f"   ⚠️ 本地模型 {model_name} 失敗: {e}")
                             last_error = e
-                    else:
-                        # === Gemini 模式（原有邏輯不變）===
+                    # 本地模型失敗 → 顯示錯誤後改走下方雲端流程
+                    cloud_images = []
+                    local_failed = False
+                    if is_local_model_mode and not reply_content and self.can_fall_back_to_cloud():
+                        await self.report_local_failure(message, last_error)
+                        is_local_model_mode, local_failed, last_error = False, True, None
+                        # 本地模式把附件留給本地服務自己讀，雲端只讀得了文字檔與圖片
+                        for name, data in local_files:
+                            if name.lower().endswith((".txt", ".html", ".htm")):
+                                txt_attachment_context += f"\n\n[附件檔案: {name}]\n{clip_text(data.decode('utf-8', errors='ignore'), self.settings.get('TXT_ATTACHMENT_MAX_CHARS', 20000))}"
+                                read_file_names.append(name)
+                            else:
+                                unread_file_notes.append(f"{name}（雲端模型不讀此類檔案）")
+                        for url in local_image_urls:
+                            lower = url.lower()
+                            mime = "image/png" if ".png" in lower else "image/webp" if ".webp" in lower else "image/jpeg"
+                            cloud_images.append(types.Part.from_uri(file_uri=url, mime_type=mime))
+
+                    if not is_local_model_mode:
+                        # === Gemini 模式 ===
                         smarter_list = []
                         current_model_list = self.model_priority_list
 
@@ -1360,7 +1416,7 @@ class TaggedResponseBot(discord.Client):
                             try:
                                 response = await self.genai_client.aio.models.generate_content(
                                     model=model_name,
-                                    contents=prompt,
+                                    contents=[prompt, *cloud_images] if cloud_images else prompt,
                                     config=types.GenerateContentConfig(
                                         max_output_tokens=iter_token_limit,
                                         temperature=1
@@ -1398,6 +1454,9 @@ class TaggedResponseBot(discord.Client):
                             smarter_list = self.settings.get("SMARTER_MODEL_PRIORITY_LIST", [])
                             if used_model not in smarter_list:
                                 fallback_warning = f"> - # ⚠️ 聰明模型目前暫時不可用，可能是超過每日或每分鐘上限。目前使用其他模型回應\n"
+
+                        if local_failed:
+                            fallback_warning += "> -# ⚠️ 本地模型發生錯誤，本次改由雲端模型回應\n"
 
                         footer = (
                             f"\n"
