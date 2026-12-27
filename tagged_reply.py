@@ -820,6 +820,7 @@ class TaggedResponseBot(discord.Client):
 
                         print(f"   🤖 使用模型辨識: {model_name} (Prompt: {prompt_text})")
 
+                        image_fallback_note = ""
                         if use_local:
                             try:
                                 # === 使用本地模型 (OpenAI Compatible) ===
@@ -873,6 +874,7 @@ class TaggedResponseBot(discord.Client):
                                 print(f"   ⚠️ 本地模型圖片辨識失敗: {local_e}")
                                 await self.report_local_failure(message, local_e)
                                 use_local = False
+                                image_fallback_note = "> -# ⚠️ 本地模型發生錯誤，本次改由雲端模型回應\n"
                                 image_model_list = list(self.settings.get("SMARTER_MODEL_PRIORITY_LIST" if is_smarter_mode else "MODEL_PRIORITY_LIST", ["gemini-3.5-flash-lite"]))
                                 model_name = image_model_list[0]
 
@@ -924,6 +926,7 @@ class TaggedResponseBot(discord.Client):
 
                                 footer = (
                                     f"\n"
+                                    f"{image_fallback_note}"
                                     f"{footer_model_text}\n"
                                     f"> -# 💬 使用多模態模型時，回應內容只參考發出指令的該則訊息(和回覆)，以及少量對話歷史({history_limit}則)\n"
                                     f"> -# 🤓 AI 內容僅供參考，不代表本社群立場，敬請核實。\n"
