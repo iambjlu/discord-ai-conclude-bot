@@ -23,6 +23,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 
 ### `renderer.py`（圖片渲染）
 用 Playwright 把 HTML 範本渲染成圖片（金句戰報、天氣卡），結果以記憶體 buffer 回傳，不落地成檔案；依賴 `browsers/` 內的 Chromium。
+- 天氣卡每小時的天氣圖示依「天氣現象」文字依序判斷，先符合者採用：雷 ⛈️ → 雨 🌧️ → 晴 ☀️ → 陰 ☁️ → 雲 ⛅，都不符合為 ☁️；降雨機率圖示 0% 為 🌂，其餘 ☔，超過 50% 文字為紅色、否則藍色。
 - 瀏覽器由 `launch_browser()` 選擇：App 設定頁的下拉選單（傳入 `BOT_BROWSER`，優先於 `bot.env`）或環境變數 `BOT_BROWSER`（`chrome`／`edge`／`brave`／`chromium` 或執行檔完整路徑）指定，未設定則依序自動偵測 Chrome → Edge → Brave，都沒有才用 Playwright 的 Chromium。
 - 啟動瀏覽器時帶 `LEAN_CHROMIUM_ARGS`（關閉磁碟快取、當機回報、背景網路與同步），並使用 `new_context()`（無痕，Cookies／歷史只在記憶體），以減少硬碟寫入。
 

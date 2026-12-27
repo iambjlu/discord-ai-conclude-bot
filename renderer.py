@@ -423,11 +423,11 @@ class ImageGenerator:
                     full_wx_str += f" ({ci_str})"
 
                 icon = "☁️" 
-                if "雨" in w_str: icon = "🌧️"
+                if "雷" in w_str: icon = "⛈️"
+                elif "雨" in w_str: icon = "🌧️"
                 elif "晴" in w_str: icon = "☀️"
                 elif "陰" in w_str: icon = "☁️"
                 elif "雲" in w_str: icon = "⛅"
-                elif "雷" in w_str: icon = "⛈️"
                 
                 # POP Icon
                 pop_icon = "☔"
