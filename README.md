@@ -101,6 +101,7 @@ LOCAL_AI_CLOUD_FALLBACK=false
 LOCAL_AI_TIMEOUT=120
 # 優先使用本地模型進行總結 (server.py，true/false，預設 false；本地模型失敗或未啟用時退回 Gemini)
 LOCAL_SUMMARY_PREFERRED=false
+LOCAL_SUMMARY_TIMEOUT=300
 # 優先使用本地模型聊天 (tagged_reply.py，true/false，預設 false；/聰明模型 仍走聰明模型，/雲端模型 強制走一般雲端模型)
 LOCAL_CHAT_PREFERRED=false
 # 本地模型的簡易關鍵字 (可選，與 /本地模型 並存)
@@ -245,6 +246,7 @@ TAGGED_SMART_MODEL_LIST=gemini-2.5-flash,gemini-3.5-flash-lite
 | `LOCAL_AI_TIMEOUT` | 本地模型單次回覆最久等待秒數，超過就中斷連線（預設 `120`） |
 | `LOCAL_CHAT_PREFERRED` | 優先使用本地模型聊天（`true`/`false`，預設 `false`，用於 `tagged_reply.py`）；為 `true` 時，標注 bot 且沒加關鍵字的訊息交給本地模型。`/聰明模型` 仍使用聰明模型（失敗照原本流程回退一般雲端模型）；要用一般雲端模型請加 `/雲端模型` 或 `CLOUD_AI_KEYWORD` 的簡易關鍵字。本地模型未啟用時此選項無效，維持原本的雲端方案 |
 | `LOCAL_SUMMARY_PREFERRED` | 優先使用本地模型進行總結（`true`/`false`，預設 `false`，用於 `server.py` 的時段摘要與每日總結）；本地模型失敗或未啟用時退回 Gemini |
+| `LOCAL_SUMMARY_TIMEOUT` | 本地模型做摘要最久等待秒數（預設 `300`），超過就中斷連線、改用 Gemini，不重試 |
 | `LOCAL_AI_KEYWORD` | 本地模型的簡易關鍵字，例如 `/local`；與 `/本地模型` 並存，兩者皆可觸發本地模型（預設不設定） |
 | `CLOUD_AI_KEYWORD` | 一般雲端模型的簡易關鍵字，例如 `/cloud`；與 `/雲端模型` 並存（預設不設定）。僅在優先使用本地模型聊天時有意義 |
 | `SMART_AI_KEYWORD` | 雲端聰明模型的簡易關鍵字，例如 `/smart`；與 `/聰明模型` 並存（預設不設定） |

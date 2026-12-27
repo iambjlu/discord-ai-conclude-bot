@@ -361,6 +361,11 @@ def get_secrets():
     secrets['LOCAL_AI_MODEL'] = os.getenv('LOCAL_AI_MODEL', '').strip() if local_enabled else ''
     secrets['LOCAL_AI_API_KEY'] = os.getenv('LOCAL_AI_API_KEY', '')
     # 優先使用本地模型進行總結（預設 false；本地模型未啟用時忽略，維持原本的 Gemini 方案）
+    try:
+        secrets['LOCAL_SUMMARY_TIMEOUT'] = float(os.getenv('LOCAL_SUMMARY_TIMEOUT', '') or 300)
+    except ValueError:
+        print("⚠️ 警告: LOCAL_SUMMARY_TIMEOUT 不是數字，使用 300 秒")
+        secrets['LOCAL_SUMMARY_TIMEOUT'] = 300.0
     prefer = os.getenv('LOCAL_SUMMARY_PREFERRED', 'false').lower() in ('true', '1', 'yes')
     secrets['LOCAL_SUMMARY_PREFERRED'] = prefer
     if prefer:
@@ -594,7 +599,7 @@ async def send_split_message(channel, text):
     if buffer:
         await channel.send(buffer)
 
-def try_local_summary(prompt, secrets, settings):
+async def try_local_summary(prompt, secrets, settings):
     """優先使用本地模型總結 (LOCAL_SUMMARY_PREFERRED=true 且本地模型已啟用)。
     成功回傳 (文字, 模型名稱)；未啟用、未優先、失敗或缺少必要關鍵字回傳 (None, None)，由呼叫端退回 Gemini"""
     if not secrets.get('LOCAL_SUMMARY_PREFERRED'):
@@ -604,13 +609,16 @@ def try_local_summary(prompt, secrets, settings):
         return None, None
     print(f"   🏠 優先使用本地模型總結: {model}...")
     local_client = None
+    limit = secrets.get('LOCAL_SUMMARY_TIMEOUT', 300.0)
     try:
         import openai
-        local_client = openai.OpenAI(base_url=server, api_key=secrets.get('LOCAL_AI_API_KEY') or None)
-        response = local_client.chat.completions.create(
+        # 預設會重試 2 次、每次等 600 秒；改為不重試並限制總時間，逾時就退回 Gemini
+        local_client = openai.AsyncOpenAI(base_url=server, api_key=secrets.get('LOCAL_AI_API_KEY') or None,
+                                          max_retries=0, timeout=limit)
+        response = await asyncio.wait_for(local_client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
-        )
+        ), limit)
         text = (response.choices[0].message.content or "").strip() if response.choices else ""
         missing = missing_keywords(text, settings)
         if text and missing:
@@ -620,12 +628,14 @@ def try_local_summary(prompt, secrets, settings):
             print(f"   ✅ 本地模型 {model} 成功回應")
             return text, model
         print("   ⚠️ 本地模型未產生有效回應，退回 Gemini")
+    except asyncio.TimeoutError:
+        print(f"   ⚠️ 本地模型 {model} 超過 {limit:g} 秒沒有回應，已中斷連線，退回 Gemini")
     except Exception as e:
         print(f"   ⚠️ 本地模型 {model} 失敗，退回 Gemini: {e}")
     finally:
         if local_client is not None:
             try:
-                local_client.close()
+                await local_client.close()
             except Exception:
                 pass
     return None, None
@@ -835,7 +845,7 @@ async def run_ai_summary(client, settings, secrets):
 
                         prompt = f"請用繁體中文總結以下聊天內容\n{settings['GEMINI_SUMMARY_FORMAT']}\n\n{final_messages_str}"
                         print(final_messages_str)
-                        generated_text, used_model_name = try_local_summary(prompt, secrets, settings)
+                        generated_text, used_model_name = await try_local_summary(prompt, secrets, settings)
                         if generated_text:
                             param_model_list = []   # 本地模型已成功，不需再呼叫 Gemini
 
@@ -1207,7 +1217,7 @@ async def run_daily_ai_summary(client, settings, secrets):
 
 {combined_text}"""
 
-            generated_text, used_model_name = try_local_summary(prompt, secrets, settings)
+            generated_text, used_model_name = await try_local_summary(prompt, secrets, settings)
             if generated_text:
                 param_model_list = []   # 本地模型已成功，不需再呼叫 Gemini
             elif gemini_key:

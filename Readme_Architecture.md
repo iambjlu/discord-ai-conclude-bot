@@ -18,6 +18,7 @@ Discord 機器人，專為學習社群（StudentCrew）設計，結合 AI 摘要
 - 排程設定（`get_settings`）：`AI_SUMMARY_SCHEDULE_MODULO`（AI 摘要間隔，預設每 4 小時）；`DAILY_QUOTE_MODE`、`LINK_SCREENSHOT_MODE`、`WEATHER_MODE`、`AI_SUMMARY_MODE`（0 關閉、1 排程、2 強制）。
 - 模型清單（`SERVER_MODEL_LIST`，以及 `tagged_reply.py` 的 `TAGGED_MODEL_LIST`／`TAGGED_SMART_MODEL_LIST`）要寫成 `a,b,c`，不加引號：python-dotenv 會略過 `"a","b"` 寫法，在 App 中會因此讀不到而改用程式內建清單。
 - 摘要必要關鍵字：`server_retry_without_these_keyword="提及的規劃","結論"`（預設不設定＝關閉），由 `_env_keyword_list()` 讀取；python-dotenv 會略過 `"a","b"` 寫法，所以環境變數沒有時直接讀 `BOT_ENV_FILE`（App）或專案的 `.env`，彎引號也接受。`run_ai_summary`／`run_daily_ai_summary` 的輸出（含 `try_local_summary()`）經 `missing_keywords()` 檢查，缺少任何一個就視為失敗，依序換下一個模型（本地 → Gemini 清單）；全部不合格時照「所有模型失敗」處理，不發送該摘要。
+- 本地模型摘要：`try_local_summary()` 是非同步的（等待期間不卡住 Discord 心跳），用戶端 `max_retries=0`，整個請求限時 `LOCAL_SUMMARY_TIMEOUT` 秒（預設 300），逾時就中斷連線、退回 Gemini。
 - Playwright 瀏覽器路徑：`os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", <專案>/browsers)`，避免被系統 cache 清理；安裝命令 `PLAYWRIGHT_BROWSERS_PATH=browsers python -m playwright install chromium`。
 - 連結截圖需要 macOS + Xcode（iOS 模擬器），用 `xcrun simctl` 的 iPad 模擬器截圖；截圖暫存檔寫入系統暫存資料夾（`tempfile.gettempdir()`，檔名含 pid 避免衝突），送出後立即刪除，不會寫進 App 內部。
 
